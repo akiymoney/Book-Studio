@@ -40,10 +40,12 @@ body{margin:0;background:#141414;color:var(--paper);font:16px system-ui,sans-ser
 .tp img{max-width:60%;border-radius:4px;margin-bottom:20px}
 .cn{text-align:center;letter-spacing:.2em;font:.8rem system-ui;text-transform:uppercase;color:var(--red)}
 .ctt{text-align:center;font:900 1.7rem 'Arial Black',Impact,sans-serif;margin:.2em 0 1.2em}
-.x{position:fixed;top:10px;right:10px}
+.x{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:20}
 .gate{padding:20vh 24px;display:grid;gap:14px;max-width:360px;margin:auto}
 .gate h1{font:900 3rem/.9 'Arial Black',Impact,sans-serif;color:var(--gold);margin:0}
 .gate input{padding:12px;border-radius:6px;border:0;font:inherit}
+.speak-btn{background:#2a2a2a;color:var(--paper);border:0;border-radius:6px;padding:9px 13px;font:inherit;cursor:pointer;display:flex;align-items:center;gap:6px}
+.speak-btn.playing{background:var(--red)}
 </style></head>
 <body><div id="app"></div>
 <script>
@@ -54,6 +56,16 @@ const col=t=>COL[[...t].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let KEY=localStorage.getItem('bs_key')||'';
 let S={view:'lib',books:[],book:null,ci:0,status:'',dirty:false,saving:false,again:false,timer:null};
+
+/* ─── Read Aloud state ─── */
+let speech = {
+  active: false,
+  session: 0,
+  chunks: [],
+  index: 0,
+  utterance: null
+};
+
 const cur=()=>S.book&&S.book.chapters[S.ci];
 
 async function api(path,o={}){
@@ -80,7 +92,7 @@ async function loadLib(){
 }
 function lib(a){
   a.innerHTML=`<header class="top"><h1>BOOK STUDIO</h1><button class="btn" onclick="$('#imp').click()">Import</button><input id="imp" type="file" accept=".json" hidden onchange="imp(this)"></header>
-  <div class="grid">${S.books.map(b=>`<div class="card" onclick="openBook('${b.id}')"><div class="cov" style="background-color:${col(b.title)};${b.has_cover?`background-image:url(/cover/${b.id}?t=${Date.parse(b.updated_at)})`:''}">${b.has_cover?'':esc(b.title)}</div><div class="meta"><b>${esc(b.title)}</b><span>${esc(b.author)}${b.author?' · ':''}${b.chapters} ch.</span></div></div>`).join('')}
+  <div class="grid">\( {S.books.map(b=>`<div class="card" onclick="openBook(' \){b.id}')"><div class="cov" style="background-color:\( {col(b.title)}; \){b.has_cover?`background-image:url(/cover/\( {b.id}?t= \){Date.parse(b.updated_at)})`:''}">\( {b.has_cover?'':esc(b.title)}</div><div class="meta"><b> \){esc(b.title)}</b><span>\( {esc(b.author)} \){b.author?' · ':''}${b.chapters} ch.</span></div></div>`).join('')}
   <div class="card" onclick="newBook()"><div class="cov new">+<small>New book</small></div></div></div>`;
 }
 async function newBook(){
@@ -93,7 +105,7 @@ async function imp(el){
 }
 async function openBook(id){
   S.book=await api('/books/'+id);S.ci=0;S.dirty=false;
-  for(const c of S.book.chapters){ // recover unsaved drafts kept locally
+  for(const c of S.book.chapters){
     const d=localStorage.getItem('d_'+c.id);if(!d)continue;
     const x=JSON.parse(d);Object.assign(c,{title:x.t,content:x.c});
     try{const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version}});c.version=r.version;localStorage.removeItem('d_'+c.id)}catch(e){}
@@ -102,10 +114,10 @@ async function openBook(id){
 }
 function edit(a){
   const b=S.book,c=cur();
-  a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">${esc(b.title)}</b><span id="st">${S.status}</span>
+  a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">\( {esc(b.title)}</b><span id="st"> \){S.status}</span>
   <select onchange="act(this)"><option value="">⋯</option><option value="read">Read</option><option value="meta">Title / author</option><option value="cover">Upload cover</option><option value="md">Export Markdown</option><option value="txt">Export TXT</option><option value="json">Backup JSON</option><option value="del">Delete book</option></select>
   <input id="cf" type="file" accept="image/*" hidden onchange="cover(this)"></header>
-  <div class="chips">${b.chapters.map((x,i)=>`<button class="chip ${i===S.ci?'on':''}" onclick="go(${i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
+  <div class="chips">${b.chapters.map((x,i)=>`<button class="chip \( {i===S.ci?'on':''}" onclick="go( \){i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
   <div class="paper"><div class="tb"><button onmousedown="fmt(event,'bold')"><b>B</b></button><button onmousedown="fmt(event,'italic')"><i>I</i></button><button onmousedown="fmt(event,'h')">H</button><span class="sp"></span><button onclick="mv(-1)">↑</button><button onclick="mv(1)">↓</button><button onclick="delCh()">🗑</button></div>
   <input id="ct" value="${esc(c.title)}" placeholder="Chapter title" oninput="cur().title=this.value;dirty()">
   <div id="ed" contenteditable="true" spellcheck="true">${c.content}</div><div class="wc" id="wc"></div></div>`;
@@ -175,7 +187,7 @@ async function act(sel){
     await api('/books/'+b.id,{method:'DELETE'});loadLib();
   }
   else if(v){
-    await flush(true);const r=await api(`/books/${b.id}/export?fmt=${v}`);
+    await flush(true);const r=await api(`/books/\( {b.id}/export?fmt= \){v}`);
     const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());
     a.download=(b.title||'book')+'.'+v;a.click();
   }
@@ -186,13 +198,233 @@ async function cover(el){
   try{await api(`/books/${S.book.id}/cover`,{method:'PUT',body:await shrink(f),headers:{'Content-Type':'image/jpeg'}});S.book.has_cover=true;S.book.cv=Date.now();stat('Cover saved')}
   catch(e){stat('Cover failed')}
 }
+
+/* ═══════════════════════════════════════════════
+   READ ALOUD IMPLEMENTATION
+═══════════════════════════════════════════════ */
+
+function extractPlainText(html){
+  if(!html) return '';
+  const div=document.createElement('div');
+  div.innerHTML=html;
+  // Convert headings and paragraphs into natural spoken form
+  div.querySelectorAll('h2').forEach(h=>{
+    h.textContent = h.textContent.trim() + '. ';
+  });
+  // Get clean text
+  let text = div.innerText || div.textContent || '';
+  // Normalize whitespace
+  text = text.replace(/\s+/g,' ').trim();
+  return text;
+}
+
+function buildBookReadingText(){
+  const b = S.book;
+  if(!b) return '';
+  const parts = [];
+
+  // Title block
+  parts.push(b.title);
+  if(b.subtitle) parts.push(b.subtitle);
+  if(b.author) parts.push('by ' + b.author);
+
+  // Chapters
+  b.chapters.forEach((ch,i)=>{
+    const num = i+1;
+    const heading = `Chapter ${num}. ${ch.title || 'Untitled'}.`;
+    parts.push(heading);
+    const body = extractPlainText(ch.content);
+    if(body) parts.push(body);
+  });
+
+  return parts.join('\n\n');
+}
+
+function splitSpeechText(text, maxLen=1800){
+  const chunks = [];
+  // Prefer splitting on paragraph breaks
+  const paragraphs = text.split(/\n\s*\n/);
+  let current = '';
+
+  for(const p of paragraphs){
+    if((current + '\n\n' + p).length <= maxLen){
+      current = current ? current + '\n\n' + p : p;
+    } else {
+      if(current) chunks.push(current.trim());
+      // If a single paragraph is still too long, split on sentences
+      if(p.length > maxLen){
+        const sentences = p.match(/[^.!?]+[.!?]+[\s]*/g) || [p];
+        let sentBuf = '';
+        for(const s of sentences){
+          if((sentBuf + s).length <= maxLen){
+            sentBuf += s;
+          } else {
+            if(sentBuf) chunks.push(sentBuf.trim());
+            sentBuf = s;
+          }
+        }
+        if(sentBuf) current = sentBuf;
+        else current = '';
+      } else {
+        current = p;
+      }
+    }
+  }
+  if(current) chunks.push(current.trim());
+  return chunks.filter(c => c.length > 0);
+}
+
+function getPreferredVoice(){
+  const voices = speechSynthesis.getVoices();
+  if(!voices.length) return null;
+  // Prefer English voices
+  const en = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
+  if(en.length){
+    // Prefer non-robotic sounding voices when possible
+    const preferred = en.find(v => /natural|premium|enhanced|neural|samantha|daniel|moira|karen|fiona/i.test(v.name));
+    return preferred || en[0];
+  }
+  return voices[0];
+}
+
+function updateSpeakButton(){
+  const btn = $('#speakBtn');
+  if(!btn) return;
+  if(speech.active){
+    btn.classList.add('playing');
+    btn.innerHTML = '⏹ Stop';
+    btn.title = 'Stop reading';
+  } else {
+    btn.classList.remove('playing');
+    btn.innerHTML = '🔊 Read aloud';
+    btn.title = 'Read entire book aloud';
+  }
+}
+
+function stopBookReading(){
+  speech.active = false;
+  speech.session++;          // invalidate any pending onend
+  speech.chunks = [];
+  speech.index = 0;
+  if(speech.utterance){
+    speech.utterance.onend = null;
+    speech.utterance.onerror = null;
+  }
+  speechSynthesis.cancel();
+  updateSpeakButton();
+}
+
+function speakNextChunk(sessionId){
+  if(sessionId !== speech.session || !speech.active) return;
+
+  if(speech.index >= speech.chunks.length){
+    // Finished naturally
+    speech.active = false;
+    updateSpeakButton();
+    return;
+  }
+
+  const text = speech.chunks[speech.index];
+  const u = new SpeechSynthesisUtterance(text);
+  speech.utterance = u;
+
+  const voice = getPreferredVoice();
+  if(voice) u.voice = voice;
+  u.rate = 0.95;
+  u.pitch = 1.0;
+  u.volume = 1.0;
+
+  u.onend = () => {
+    if(sessionId !== speech.session) return;
+    speech.index++;
+    speakNextChunk(sessionId);
+  };
+  u.onerror = () => {
+    if(sessionId !== speech.session) return;
+    stopBookReading();
+  };
+
+  speechSynthesis.speak(u);
+}
+
+function startBookReading(){
+  if(!('speechSynthesis' in window)){
+    alert('Read aloud is not supported in this browser.');
+    return;
+  }
+
+  stopBookReading(); // clear any previous
+
+  const fullText = buildBookReadingText();
+  if(!fullText.trim()){
+    alert('Nothing to read.');
+    return;
+  }
+
+  speech.chunks = splitSpeechText(fullText);
+  speech.index = 0;
+  speech.active = true;
+  speech.session++;
+
+  // Voices sometimes load asynchronously
+  const voices = speechSynthesis.getVoices();
+  if(voices.length === 0){
+    speechSynthesis.onvoiceschanged = () => {
+      speechSynthesis.onvoiceschanged = null;
+      speakNextChunk(speech.session);
+    };
+  } else {
+    speakNextChunk(speech.session);
+  }
+
+  updateSpeakButton();
+}
+
+function toggleReadAloud(){
+  if(speech.active){
+    stopBookReading();
+  } else {
+    startBookReading();
+  }
+}
+
+/* ─── Reading view ─── */
 function read(a){
-  const b=S.book;
-  a.innerHTML=`<div class="read"><button class="btn x" onclick="S.view='edit';render()">Close</button>
-  <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
-  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1}</div><div class="ctt">${esc(c.title)}</div>${c.content}</section>`).join('')}</div>`;
+  // Always stop speech when entering / re-rendering the reading view
+  stopBookReading();
+
+  const b = S.book;
+  a.innerHTML = `
+  <div class="read">
+    <div class="x">
+      <button class="speak-btn" id="speakBtn" onclick="toggleReadAloud()" title="Read entire book aloud">🔊 Read aloud</button>
+      <button class="btn" onclick="S.view='edit';stopBookReading();render()">Close</button>
+    </div>
+    <section class="tp">
+      \( {b.has_cover?`<img src="/cover/ \){b.id}?t=${b.cv||0}">`:''}
+      <h1>${esc(b.title)}</h1>
+      <p>${esc(b.subtitle||'')}</p>
+      <p>${esc(b.author||'')}</p>
+    </section>
+    ${b.chapters.map((c,i)=>`
+      <section>
+        <div class="cn">Chapter ${i+1}</div>
+        <div class="ctt">${esc(c.title)}</div>
+        ${c.content}
+      </section>`).join('')}
+  </div>`;
   scrollTo(0,0);
 }
-window.addEventListener('beforeunload',e=>{if(S.dirty){e.preventDefault();e.returnValue=''}});
+
+window.addEventListener('beforeunload',e=>{
+  if(S.dirty){e.preventDefault();e.returnValue=''}
+  stopBookReading();
+});
+
+// Ensure voices are loaded on some browsers
+if('speechSynthesis' in window){
+  speechSynthesis.getVoices();
+}
+
 KEY?loadLib():render();
 </script></body></html>
