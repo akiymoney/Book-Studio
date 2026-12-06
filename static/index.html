@@ -40,12 +40,13 @@ body{margin:0;background:#141414;color:var(--paper);font:16px system-ui,sans-ser
 .tp img{max-width:60%;border-radius:4px;margin-bottom:20px}
 .cn{text-align:center;letter-spacing:.2em;font:.8rem system-ui;text-transform:uppercase;color:var(--red)}
 .ctt{text-align:center;font:900 1.7rem 'Arial Black',Impact,sans-serif;margin:.2em 0 1.2em}
-.x{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:20}
+.x{position:fixed;top:10px;right:10px}
+.xb{position:fixed;top:10px;right:10px;display:flex;gap:8px;z-index:5}
+.xb .btn{min-height:44px;box-shadow:0 2px 8px #0006}
+#ra.on{background:var(--red);color:#fff}
 .gate{padding:20vh 24px;display:grid;gap:14px;max-width:360px;margin:auto}
 .gate h1{font:900 3rem/.9 'Arial Black',Impact,sans-serif;color:var(--gold);margin:0}
 .gate input{padding:12px;border-radius:6px;border:0;font:inherit}
-.speak-btn{background:#2a2a2a;color:var(--paper);border:0;border-radius:6px;padding:9px 13px;font:inherit;cursor:pointer;display:flex;align-items:center;gap:6px}
-.speak-btn.playing{background:var(--red)}
 </style></head>
 <body><div id="app"></div>
 <script>
@@ -56,16 +57,6 @@ const col=t=>COL[[...t].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let KEY=localStorage.getItem('bs_key')||'';
 let S={view:'lib',books:[],book:null,ci:0,status:'',dirty:false,saving:false,again:false,timer:null};
-
-/* ─── Read Aloud state ─── */
-let speech = {
-  active: false,
-  session: 0,
-  chunks: [],
-  index: 0,
-  utterance: null
-};
-
 const cur=()=>S.book&&S.book.chapters[S.ci];
 
 async function api(path,o={}){
@@ -81,6 +72,7 @@ function stat(t){S.status=t;const e=$('#st');if(e)e.textContent=t}
 function render(){
   const a=$('#app');
   if(!KEY){a.innerHTML=`<div class="gate"><h1>BOOK<br>STUDIO</h1><input id="k" type="password" placeholder="Owner key"><button class="btn red" onclick="setKey()">Enter</button></div>`;return}
+  if(S.view!=='read')stopBookReading();
   if(S.view==='lib')return lib(a);
   if(S.view==='read')return read(a);
   edit(a);
@@ -92,7 +84,7 @@ async function loadLib(){
 }
 function lib(a){
   a.innerHTML=`<header class="top"><h1>BOOK STUDIO</h1><button class="btn" onclick="$('#imp').click()">Import</button><input id="imp" type="file" accept=".json" hidden onchange="imp(this)"></header>
-  <div class="grid">\( {S.books.map(b=>`<div class="card" onclick="openBook(' \){b.id}')"><div class="cov" style="background-color:\( {col(b.title)}; \){b.has_cover?`background-image:url(/cover/\( {b.id}?t= \){Date.parse(b.updated_at)})`:''}">\( {b.has_cover?'':esc(b.title)}</div><div class="meta"><b> \){esc(b.title)}</b><span>\( {esc(b.author)} \){b.author?' · ':''}${b.chapters} ch.</span></div></div>`).join('')}
+  <div class="grid">${S.books.map(b=>`<div class="card" onclick="openBook('${b.id}')"><div class="cov" style="background-color:${col(b.title)};${b.has_cover?`background-image:url(/cover/${b.id}?t=${Date.parse(b.updated_at)})`:''}">${b.has_cover?'':esc(b.title)}</div><div class="meta"><b>${esc(b.title)}</b><span>${esc(b.author)}${b.author?' · ':''}${b.chapters} ch.</span></div></div>`).join('')}
   <div class="card" onclick="newBook()"><div class="cov new">+<small>New book</small></div></div></div>`;
 }
 async function newBook(){
@@ -105,7 +97,7 @@ async function imp(el){
 }
 async function openBook(id){
   S.book=await api('/books/'+id);S.ci=0;S.dirty=false;
-  for(const c of S.book.chapters){
+  for(const c of S.book.chapters){ // recover unsaved drafts kept locally
     const d=localStorage.getItem('d_'+c.id);if(!d)continue;
     const x=JSON.parse(d);Object.assign(c,{title:x.t,content:x.c});
     try{const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version}});c.version=r.version;localStorage.removeItem('d_'+c.id)}catch(e){}
@@ -114,10 +106,10 @@ async function openBook(id){
 }
 function edit(a){
   const b=S.book,c=cur();
-  a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">\( {esc(b.title)}</b><span id="st"> \){S.status}</span>
+  a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">${esc(b.title)}</b><span id="st">${S.status}</span>
   <select onchange="act(this)"><option value="">⋯</option><option value="read">Read</option><option value="meta">Title / author</option><option value="cover">Upload cover</option><option value="md">Export Markdown</option><option value="txt">Export TXT</option><option value="json">Backup JSON</option><option value="del">Delete book</option></select>
   <input id="cf" type="file" accept="image/*" hidden onchange="cover(this)"></header>
-  <div class="chips">${b.chapters.map((x,i)=>`<button class="chip \( {i===S.ci?'on':''}" onclick="go( \){i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
+  <div class="chips">${b.chapters.map((x,i)=>`<button class="chip ${i===S.ci?'on':''}" onclick="go(${i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
   <div class="paper"><div class="tb"><button onmousedown="fmt(event,'bold')"><b>B</b></button><button onmousedown="fmt(event,'italic')"><i>I</i></button><button onmousedown="fmt(event,'h')">H</button><span class="sp"></span><button onclick="mv(-1)">↑</button><button onclick="mv(1)">↓</button><button onclick="delCh()">🗑</button></div>
   <input id="ct" value="${esc(c.title)}" placeholder="Chapter title" oninput="cur().title=this.value;dirty()">
   <div id="ed" contenteditable="true" spellcheck="true">${c.content}</div><div class="wc" id="wc"></div></div>`;
@@ -187,7 +179,7 @@ async function act(sel){
     await api('/books/'+b.id,{method:'DELETE'});loadLib();
   }
   else if(v){
-    await flush(true);const r=await api(`/books/\( {b.id}/export?fmt= \){v}`);
+    await flush(true);const r=await api(`/books/${b.id}/export?fmt=${v}`);
     const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());
     a.download=(b.title||'book')+'.'+v;a.click();
   }
@@ -198,233 +190,148 @@ async function cover(el){
   try{await api(`/books/${S.book.id}/cover`,{method:'PUT',body:await shrink(f),headers:{'Content-Type':'image/jpeg'}});S.book.has_cover=true;S.book.cv=Date.now();stat('Cover saved')}
   catch(e){stat('Cover failed')}
 }
-
-/* ═══════════════════════════════════════════════
-   READ ALOUD IMPLEMENTATION
-═══════════════════════════════════════════════ */
-
-function extractPlainText(html){
-  if(!html) return '';
-  const div=document.createElement('div');
-  div.innerHTML=html;
-  // Convert headings and paragraphs into natural spoken form
-  div.querySelectorAll('h2').forEach(h=>{
-    h.textContent = h.textContent.trim() + '. ';
-  });
-  // Get clean text
-  let text = div.innerText || div.textContent || '';
-  // Normalize whitespace
-  text = text.replace(/\s+/g,' ').trim();
-  return text;
-}
-
-function buildBookReadingText(){
-  const b = S.book;
-  if(!b) return '';
-  const parts = [];
-
-  // Title block
-  parts.push(b.title);
-  if(b.subtitle) parts.push(b.subtitle);
-  if(b.author) parts.push('by ' + b.author);
-
-  // Chapters
-  b.chapters.forEach((ch,i)=>{
-    const num = i+1;
-    const heading = `Chapter ${num}. ${ch.title || 'Untitled'}.`;
-    parts.push(heading);
-    const body = extractPlainText(ch.content);
-    if(body) parts.push(body);
-  });
-
-  return parts.join('\n\n');
-}
-
-function splitSpeechText(text, maxLen=1800){
-  const chunks = [];
-  // Prefer splitting on paragraph breaks
-  const paragraphs = text.split(/\n\s*\n/);
-  let current = '';
-
-  for(const p of paragraphs){
-    if((current + '\n\n' + p).length <= maxLen){
-      current = current ? current + '\n\n' + p : p;
-    } else {
-      if(current) chunks.push(current.trim());
-      // If a single paragraph is still too long, split on sentences
-      if(p.length > maxLen){
-        const sentences = p.match(/[^.!?]+[.!?]+[\s]*/g) || [p];
-        let sentBuf = '';
-        for(const s of sentences){
-          if((sentBuf + s).length <= maxLen){
-            sentBuf += s;
-          } else {
-            if(sentBuf) chunks.push(sentBuf.trim());
-            sentBuf = s;
-          }
-        }
-        if(sentBuf) current = sentBuf;
-        else current = '';
-      } else {
-        current = p;
-      }
-    }
-  }
-  if(current) chunks.push(current.trim());
-  return chunks.filter(c => c.length > 0);
-}
-
-function getPreferredVoice(){
-  const voices = speechSynthesis.getVoices();
-  if(!voices.length) return null;
-  // Prefer English voices
-  const en = voices.filter(v => v.lang.toLowerCase().startsWith('en'));
-  if(en.length){
-    // Prefer non-robotic sounding voices when possible
-    const preferred = en.find(v => /natural|premium|enhanced|neural|samantha|daniel|moira|karen|fiona/i.test(v.name));
-    return preferred || en[0];
-  }
-  return voices[0];
-}
-
-function updateSpeakButton(){
-  const btn = $('#speakBtn');
-  if(!btn) return;
-  if(speech.active){
-    btn.classList.add('playing');
-    btn.innerHTML = '⏹ Stop';
-    btn.title = 'Stop reading';
-  } else {
-    btn.classList.remove('playing');
-    btn.innerHTML = '🔊 Read aloud';
-    btn.title = 'Read entire book aloud';
-  }
-}
-
-function stopBookReading(){
-  speech.active = false;
-  speech.session++;          // invalidate any pending onend
-  speech.chunks = [];
-  speech.index = 0;
-  if(speech.utterance){
-    speech.utterance.onend = null;
-    speech.utterance.onerror = null;
-  }
-  speechSynthesis.cancel();
-  updateSpeakButton();
-}
-
-function speakNextChunk(sessionId){
-  if(sessionId !== speech.session || !speech.active) return;
-
-  if(speech.index >= speech.chunks.length){
-    // Finished naturally
-    speech.active = false;
-    updateSpeakButton();
-    return;
-  }
-
-  const text = speech.chunks[speech.index];
-  const u = new SpeechSynthesisUtterance(text);
-  speech.utterance = u;
-
-  const voice = getPreferredVoice();
-  if(voice) u.voice = voice;
-  u.rate = 0.95;
-  u.pitch = 1.0;
-  u.volume = 1.0;
-
-  u.onend = () => {
-    if(sessionId !== speech.session) return;
-    speech.index++;
-    speakNextChunk(sessionId);
-  };
-  u.onerror = () => {
-    if(sessionId !== speech.session) return;
-    stopBookReading();
-  };
-
-  speechSynthesis.speak(u);
-}
-
-function startBookReading(){
-  if(!('speechSynthesis' in window)){
-    alert('Read aloud is not supported in this browser.');
-    return;
-  }
-
-  stopBookReading(); // clear any previous
-
-  const fullText = buildBookReadingText();
-  if(!fullText.trim()){
-    alert('Nothing to read.');
-    return;
-  }
-
-  speech.chunks = splitSpeechText(fullText);
-  speech.index = 0;
-  speech.active = true;
-  speech.session++;
-
-  // Voices sometimes load asynchronously
-  const voices = speechSynthesis.getVoices();
-  if(voices.length === 0){
-    speechSynthesis.onvoiceschanged = () => {
-      speechSynthesis.onvoiceschanged = null;
-      speakNextChunk(speech.session);
-    };
-  } else {
-    speakNextChunk(speech.session);
-  }
-
-  updateSpeakButton();
-}
-
-function toggleReadAloud(){
-  if(speech.active){
-    stopBookReading();
-  } else {
-    startBookReading();
-  }
-}
-
-/* ─── Reading view ─── */
 function read(a){
-  // Always stop speech when entering / re-rendering the reading view
+  const b=S.book;
   stopBookReading();
-
-  const b = S.book;
-  a.innerHTML = `
-  <div class="read">
-    <div class="x">
-      <button class="speak-btn" id="speakBtn" onclick="toggleReadAloud()" title="Read entire book aloud">🔊 Read aloud</button>
-      <button class="btn" onclick="S.view='edit';stopBookReading();render()">Close</button>
-    </div>
-    <section class="tp">
-      \( {b.has_cover?`<img src="/cover/ \){b.id}?t=${b.cv||0}">`:''}
-      <h1>${esc(b.title)}</h1>
-      <p>${esc(b.subtitle||'')}</p>
-      <p>${esc(b.author||'')}</p>
-    </section>
-    ${b.chapters.map((c,i)=>`
-      <section>
-        <div class="cn">Chapter ${i+1}</div>
-        <div class="ctt">${esc(c.title)}</div>
-        ${c.content}
-      </section>`).join('')}
-  </div>`;
+  a.innerHTML=`<div class="read"><div class="xb"><button class="btn" id="ra" onclick="toggleBookReading()" title="Read aloud" aria-label="Read aloud">🔊 Read aloud</button><button class="btn" onclick="stopBookReading();S.view='edit';render()">✕ Close</button></div>
+  <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
+  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1}</div><div class="ctt">${esc(c.title)}</div>${c.content}</section>`).join('')}</div>`;
   scrollTo(0,0);
 }
 
-window.addEventListener('beforeunload',e=>{
-  if(S.dirty){e.preventDefault();e.returnValue=''}
-  stopBookReading();
-});
-
-// Ensure voices are loaded on some browsers
-if('speechSynthesis' in window){
-  speechSynthesis.getVoices();
+/* ---------- Read aloud (browser Web Speech API, free) ---------- */
+const TTS={sid:0,playing:false,chunks:[],i:0,voice:null};
+const ONES=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+const TENS=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+function numWords(n){
+  if(n<20)return ONES[n];
+  if(n<100)return TENS[Math.floor(n/10)]+(n%10?'-'+ONES[n%10]:'');
+  if(n<1000)return ONES[Math.floor(n/100)]+' hundred'+(n%100?' '+numWords(n%100):'');
+  return String(n);
 }
-
+function extractPlainText(html){
+  const d=new DOMParser().parseFromString(html||'','text/html');
+  d.querySelectorAll('script,style,img,button,svg,noscript').forEach(e=>e.remove());
+  d.querySelectorAll('br').forEach(e=>e.replaceWith('\n'));
+  const out=[];
+  const blocks=d.body.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,div');
+  const leaf=[...blocks].filter(e=>!e.querySelector('p,h1,h2,h3,h4,h5,h6,li,blockquote,div'));
+  if(leaf.length){
+    leaf.forEach(e=>{
+      const t=e.textContent.replace(/\s+/g,' ').trim();
+      if(!t)return;
+      out.push(/^H[1-6]$/.test(e.tagName)&&!/[.!?:]$/.test(t)?t+'.':t);
+    });
+    // loose text sitting directly in body alongside blocks
+    const loose=[...d.body.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);
+    return loose.concat(out).join('\n\n');
+  }
+  return d.body.textContent.split(/\n+/).map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).join('\n\n');
+}
+function buildBookReadingText(b){
+  const parts=[];
+  const dot=t=>/[.!?]$/.test(t)?t:t+'.';
+  if(b.title)parts.push(dot(b.title));
+  if(b.subtitle)parts.push(dot(b.subtitle));
+  if(b.author)parts.push('By '+dot(b.author));
+  b.chapters.forEach((c,i)=>{
+    parts.push('Chapter '+numWords(i+1)+(c.title?'. '+dot(c.title):'.'));
+    const t=extractPlainText(c.content);
+    if(t)parts.push(t);
+  });
+  return parts.join('\n\n');
+}
+function splitSpeechText(text,max=1800){
+  const chunks=[];let cur='';
+  const push=()=>{if(cur.trim())chunks.push(cur.trim());cur=''};
+  const addPiece=p=>{
+    if(cur&&(cur.length+p.length+1)>max)push();
+    cur+=(cur?' ':'')+p;
+  };
+  for(const para of text.split(/\n{2,}/)){
+    const p=para.trim();if(!p)continue;
+    if(p.length<=max){
+      if(cur&&(cur.length+p.length+2)>max)push();
+      cur+=(cur?'\n\n':'')+p;
+      continue;
+    }
+    push();
+    const sents=p.match(/[^.!?]+[.!?]+["'”’)]*\s*|[^.!?]+$/g)||[p];
+    for(let s of sents){
+      s=s.trim();
+      while(s.length>max){            // pathological sentence: break at a space
+        let k=s.lastIndexOf(' ',max);if(k<max/2)k=max;
+        addPiece(s.slice(0,k).trim());s=s.slice(k).trim();
+      }
+      if(s)addPiece(s);
+    }
+    push();
+  }
+  push();
+  return chunks;
+}
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();if(!vs.length)return null;
+  const lang=(navigator.language||'en-US').toLowerCase();
+  const en=vs.filter(v=>v.lang&&v.lang.toLowerCase().startsWith('en'));
+  const pool=en.length?en:vs;
+  const score=v=>{
+    const n=v.name.toLowerCase();let sc=0;
+    if(v.lang&&v.lang.toLowerCase()===lang)sc+=3;
+    if(/natural|neural|premium|enhanced|online/.test(n))sc+=5;
+    if(/google|samantha|daniel|karen|serena|aaron|siri/.test(n))sc+=2;
+    if(v.localService)sc+=1;
+    if(/espeak|compact/.test(n))sc-=3;
+    return sc;
+  };
+  return pool.slice().sort((a,b)=>score(b)-score(a))[0]||null;
+}
+function setReadBtn(on){
+  const b=document.getElementById('ra');if(!b)return;
+  b.classList.toggle('on',on);
+  b.textContent=on?'⏹ Stop':'🔊 Read aloud';
+  const l=on?'Stop reading aloud':'Read aloud';
+  b.title=l;b.setAttribute('aria-label',l);
+}
+function toggleBookReading(){TTS.playing?stopBookReading():startBookReading()}
+function startBookReading(){
+  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){
+    alert('Read aloud is not supported in this browser. Try Chrome, Edge or Safari.');return;
+  }
+  stopBookReading();
+  const chunks=splitSpeechText(buildBookReadingText(S.book));
+  if(!chunks.length)return;
+  const sid=++TTS.sid;
+  TTS.chunks=chunks;TTS.i=0;TTS.playing=true;setReadBtn(true);
+  const go=()=>{if(sid!==TTS.sid)return;TTS.voice=pickVoice();speakNextChunk(sid)};
+  if(speechSynthesis.getVoices().length)go();
+  else{
+    let done=false;
+    const once=()=>{if(done)return;done=true;speechSynthesis.removeEventListener('voiceschanged',once);go()};
+    speechSynthesis.addEventListener('voiceschanged',once);
+    setTimeout(once,800); // some browsers never fire the event
+  }
+}
+function speakNextChunk(sid){
+  if(sid!==TTS.sid||!TTS.playing)return;
+  if(TTS.i>=TTS.chunks.length){TTS.playing=false;setReadBtn(false);return}
+  const u=new SpeechSynthesisUtterance(TTS.chunks[TTS.i]);
+  if(TTS.voice){u.voice=TTS.voice;u.lang=TTS.voice.lang}
+  u.rate=0.95;u.pitch=1;u.volume=1;
+  u.onend=()=>{if(sid!==TTS.sid)return;TTS.i++;speakNextChunk(sid)};
+  u.onerror=e=>{
+    if(sid!==TTS.sid)return;
+    if(e&&(e.error==='canceled'||e.error==='interrupted'))return;
+    stopBookReading();
+  };
+  speechSynthesis.speak(u);
+}
+function stopBookReading(){
+  TTS.sid++;TTS.playing=false;TTS.chunks=[];TTS.i=0;
+  try{if('speechSynthesis' in window)speechSynthesis.cancel()}catch(e){}
+  setReadBtn(false);
+}
+window.addEventListener('pagehide',()=>{try{speechSynthesis.cancel()}catch(e){}});
+window.addEventListener('beforeunload',e=>{if(S.dirty){e.preventDefault();e.returnValue=''}});
 KEY?loadLib():render();
 </script></body></html>
