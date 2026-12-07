@@ -202,14 +202,14 @@ async function cover(el){
 function read(a){
   const b=S.book;
   stopBookReading();
-  a.innerHTML=`<div class="read"><div class="xb"><div class="xr"><button class="btn" id="ra" onclick="toggleBookReading()" title="Read aloud" aria-label="Read aloud">🔊 Read aloud</button><button class="btn" onclick="toggleVoicePanel()" title="Voice settings" aria-label="Voice settings">🎙</button><button class="btn" onclick="stopBookReading();S.view='edit';render()">✕ Close</button></div><div id="rs"></div><div class="xp" id="rv" hidden><label for="rvs"><b>Narrator voice</b></label><select id="rvs" onchange="onVoiceChange(this)"></select><div class="xa"><button class="btn" onclick="testVoice()">▶ Test voice</button></div><div id="rvn" class="xw"></div><div style="opacity:.7">Available voices depend on your device and browser. Your choice is saved on this device.</div></div></div>
+  a.innerHTML=`<div class="read"><div class="xb"><div class="xr"><button class="btn" id="ra" onclick="toggleBookReading()" title="Read aloud" aria-label="Read aloud">🔊 Read aloud</button><button class="btn" onclick="toggleVoicePanel()" title="Voice settings" aria-label="Voice settings">🎙</button><button class="btn" onclick="stopBookReading();S.view='edit';render()">✕ Close</button></div><div id="rs"></div><div class="xp" id="rv" hidden><label for="rvs"><b>Narrator voice</b></label><select id="rvs" onchange="onVoiceChange(this)"></select><div class="xa"><button class="btn" onclick="testVoice()">▶ Test voice</button></div><div id="rvn" class="xw"></div><div style="opacity:.7">Premium narrators are generated on the server and sound the most natural. Device voices depend on your browser. Your choice is saved on this device.</div></div></div>
   <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
   ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1}</div><div class="ctt">${esc(c.title)}</div>${c.content}</section>`).join('')}</div>`;
-  RFP=bookFingerprint(b);refreshReadUI();
+  RFP=bookFingerprint(b);refreshReadUI();loadPremium();
   scrollTo(0,0);
 }
 
-/* ---------- Read aloud (browser Web Speech API, free) ---------- */
+/* ---------- Read aloud (premium server voice, with browser Web Speech as fallback) ---------- */
 const ONES=['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
 const TENS=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
 function numWords(n){
@@ -311,28 +311,49 @@ function resolveVoice(){
   return pickVoice();   // saved voice missing or none chosen: fall back, never overwrite the saved choice
 }
 function fillVoices(){
-  const sel=document.getElementById('rvs');if(!sel||!('speechSynthesis' in window))return;
-  const vs=speechSynthesis.getVoices().slice().sort((a,b)=>(b.lang.startsWith('en')-a.lang.startsWith('en'))||a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name));
+  const sel=document.getElementById('rvs');if(!sel)return;
+  const dev=('speechSynthesis' in window)?speechSynthesis.getVoices().slice().sort((a,b)=>(b.lang.startsWith('en')-a.lang.startsWith('en'))||a.lang.localeCompare(b.lang)||a.name.localeCompare(b.name)):[];
   const p=voicePref();let found=false;
-  sel.innerHTML='';sel.add(new Option('Automatic (best available)',''));
-  vs.forEach(v=>{const o=new Option(v.name+' ('+v.lang+')',v.voiceURI);if(p&&p.uri===v.voiceURI){o.selected=true;found=true}sel.add(o)});
+  sel.innerHTML='';sel.add(new Option(PREM.enabled?'Automatic (premium narrator)':'Automatic (best available)',''));
+  if(PREM.enabled){
+    const g=document.createElement('optgroup');g.label='Premium narrators';
+    PREM.voices.forEach(v=>{const o=new Option('\u2605 '+v.label,'g:'+v.id);if(p&&p.uri==='g:'+v.id){o.selected=true;found=true}g.appendChild(o)});
+    sel.appendChild(g);
+  }
+  const g2=document.createElement('optgroup');g2.label='This device';
+  dev.forEach(v=>{const o=new Option(v.name+' ('+v.lang+')',v.voiceURI);if(p&&p.uri===v.voiceURI){o.selected=true;found=true}g2.appendChild(o)});
+  sel.appendChild(g2);
   const n=document.getElementById('rvn');
-  if(n)n.textContent=!vs.length?'This browser has not reported any voices yet.':(p&&!found?"Your saved voice ("+p.name+") isn't available right now, so an automatic voice is used. Your choice is kept.":'');
+  if(n)n.textContent=(!dev.length&&!PREM.enabled)?'This browser has not reported any voices yet.':(p&&!found&&(PREM.loaded||!String(p.uri).startsWith('g:'))?"Your saved voice ("+p.name+") isn't available right now, so an automatic voice is used. Your choice is kept.":'');
 }
 function onVoiceChange(sel){
   try{
     if(!sel.value)localStorage.removeItem('bs_tts_voice');
+    else if(sel.value.startsWith('g:'))localStorage.setItem('bs_tts_voice',JSON.stringify({uri:sel.value,name:sel.options[sel.selectedIndex].text}));
     else{const v=speechSynthesis.getVoices().find(v=>v.voiceURI===sel.value);if(v)localStorage.setItem('bs_tts_voice',JSON.stringify({uri:v.voiceURI,name:v.name}))}
   }catch(e){}
-  if(TTS.playing)TTS.voice=resolveVoice();   // applies from the next chunk
+  PREM.failed=false;
+  if(TTS.playing&&('speechSynthesis' in window))TTS.voice=resolveVoice();   // applies from the next chunk
   fillVoices();
 }
 function toggleVoicePanel(){const p=document.getElementById('rv');if(!p)return;p.hidden=!p.hidden;if(!p.hidden)fillVoices()}
-function testVoice(){
-  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){alert('Read aloud is not supported in this browser.');return}
+async function testVoice(){
+  const sample='This is how your audiobook will sound. The night was quiet, and the story had only just begun.';
+  const prem=activePremium(),n=document.getElementById('rvn');
   stopBookReading();                 // saves the bookmark first, then stops narration
+  if(prem){
+    unlockAudio();
+    if(n)n.textContent='Loading premium narrator\u2026';
+    try{
+      const url=await premiumAudio(sample,prem);
+      const a=PREM.audio;a.onended=a.onerror=a.ontimeupdate=null;a.src=url;a.playbackRate=1;await a.play();
+      if(n)n.textContent='';
+    }catch(e){if(n)n.textContent='Premium narrator failed ('+(e.message||e)+').'}
+    return;
+  }
+  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){alert('Read aloud is not supported in this browser.');return}
   speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance('This is how your audiobook will sound. The night was quiet, and the story had only just begun.');
+  const u=new SpeechSynthesisUtterance(sample);
   const v=resolveVoice();if(v){u.voice=v;u.lang=v.lang}
   Object.assign(u,TTS_OPT);
   setTimeout(()=>speechSynthesis.speak(u),80);
@@ -354,6 +375,96 @@ function clearProgress(id){try{localStorage.removeItem(PKEY(id))}catch(e){}}
 
 /* ----- playback (browser speech provider) ----- */
 const TTS={sid:0,playing:false,segs:[],cum:[],total:0,i:0,off:0,voice:null,bookId:null,fp:'',lastSave:0};
+
+/* ----- premium narrator: audio made on the server, played through one reusable <audio> element ----- */
+const PREM={enabled:false,loaded:false,voices:[],def:'',failed:false,audio:new Audio(),cache:new Map(),pending:new Map()};
+const SILENT='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+function unlockAudio(){try{PREM.audio.src=SILENT;const p=PREM.audio.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+function h32(s){let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0}return h.toString(36)+':'+s.length}
+async function loadPremium(){
+  if(PREM.loaded)return;
+  try{
+    const r=await api('/tts/voices');
+    PREM.enabled=!!r.enabled;PREM.voices=r.voices||[];PREM.def=r.default||(PREM.voices[0]&&PREM.voices[0].id)||'';
+    PREM.loaded=true;
+  }catch(e){return}
+  fillVoices();refreshReadUI();
+}
+function activePremium(){
+  if(!PREM.enabled||PREM.failed)return null;
+  const p=voicePref();
+  if(p&&typeof p.uri==='string'&&p.uri.startsWith('g:')){const id=p.uri.slice(2);return PREM.voices.some(v=>v.id===id)?id:PREM.def}
+  return p?null:PREM.def;           // no saved choice: premium by default; a saved device voice wins
+}
+function premiumAudio(text,voice){
+  const key=voice+'|'+h32(text);
+  if(PREM.cache.has(key))return Promise.resolve(PREM.cache.get(key));
+  if(PREM.pending.has(key))return PREM.pending.get(key);
+  const pr=(async()=>{
+    const r=await fetch('/api/tts',{method:'POST',headers:{'X-Key':KEY,'Content-Type':'application/json'},body:JSON.stringify({text,voice})});
+    if(!r.ok){let d='';try{d=(await r.json()).detail||''}catch(e){}throw new Error(r.status+(d?' '+d:''))}
+    const url=URL.createObjectURL(await r.blob());
+    PREM.cache.set(key,url);
+    while(PREM.cache.size>4){const k=PREM.cache.keys().next().value;URL.revokeObjectURL(PREM.cache.get(k));PREM.cache.delete(k)}
+    return url;
+  })();
+  PREM.pending.set(key,pr);
+  const done=()=>PREM.pending.delete(key);pr.then(done,done);
+  return pr;
+}
+function sentenceStart(text,off){          // resume at the start of the sentence we were in
+  if(!(off>0))return 0;
+  let last=0;for(const m of text.slice(0,off).matchAll(/[.!?]["'”’)]*\s+/g))last=m.index+m[0].length;
+  return last;
+}
+function stopPremium(){const a=PREM.audio;a.onended=a.onerror=a.ontimeupdate=null;try{a.pause()}catch(e){}}
+function setMedia(){
+  if(!('mediaSession' in navigator))return;
+  try{
+    const s=TTS.segs[TTS.i];
+    navigator.mediaSession.metadata=new MediaMetadata({title:(s&&s.title)||'Reading',artist:(S.book&&S.book.author)||'',album:(S.book&&S.book.title)||''});
+    navigator.mediaSession.setActionHandler('pause',()=>stopBookReading());
+    navigator.mediaSession.setActionHandler('stop',()=>stopBookReading());
+    navigator.mediaSession.setActionHandler('play',()=>startBookReading('auto'));
+  }catch(e){}
+}
+function premiumFailed(sid,e){
+  if(sid!==TTS.sid)return;
+  PREM.failed=true;stopPremium();
+  const msg=String((e&&e.message)||e);
+  if(!('speechSynthesis' in window)){stopBookReading();alert('The premium narrator failed ('+msg+').');return}
+  alert('The premium narrator is unavailable ('+msg+'). Continuing with your device voice.');
+  TTS.voice=resolveVoice();speakNextChunk(sid);
+}
+async function speakPremium(sid){
+  if(sid!==TTS.sid||!TTS.playing)return;
+  if(TTS.i>=TTS.segs.length){finishBookReading();return}
+  const voice=activePremium();
+  if(!voice){TTS.voice=resolveVoice();speakNextChunk(sid);return}   // switched to a device voice mid-book
+  const seg=TTS.segs[TTS.i],base=sentenceStart(seg.text,TTS.off);
+  TTS.off=base;
+  const text=base?seg.text.slice(base):seg.text;
+  let url;
+  try{url=await premiumAudio(text,voice)}catch(e){premiumFailed(sid,e);return}
+  if(sid!==TTS.sid||!TTS.playing)return;
+  const a=PREM.audio;
+  a.onended=a.onerror=a.ontimeupdate=null;
+  a.src=url;a.playbackRate=1;
+  a.ontimeupdate=()=>{
+    if(sid!==TTS.sid||!a.duration)return;
+    TTS.off=base+Math.floor(a.currentTime/a.duration*text.length);
+    if(Date.now()-TTS.lastSave>2000)saveProgress();
+  };
+  a.onended=()=>{
+    if(sid!==TTS.sid)return;
+    TTS.i++;TTS.off=0;                      // only advances after the chunk was really heard
+    if(TTS.i<TTS.segs.length){saveProgress();refreshReadUI();setMedia()}
+    speakPremium(sid);
+  };
+  a.onerror=()=>{if(sid!==TTS.sid)return;premiumFailed(sid,new Error('playback error'))};
+  try{await a.play()}catch(e){premiumFailed(sid,e);return}
+  const j=TTS.i+1;if(j<TTS.segs.length)premiumAudio(TTS.segs[j].text,voice).catch(()=>{});   // fetch the next chunk while this one plays
+}
 function refreshReadUI(){
   const b=S.book,ra=document.getElementById('ra'),rs=document.getElementById('rs');
   if(!ra||!b)return;
@@ -376,9 +487,11 @@ function restartFromBeginning(){
   startBookReading('begin');
 }
 function startBookReading(mode){
-  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){
+  const prem=activePremium();
+  if(!prem&&(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined')){
     alert('Read aloud is not supported in this browser. Try Chrome, Edge or Safari.');return;
   }
+  if(prem)unlockAudio();          // keeps the audio element allowed to play after the network wait (iOS)
   const b=S.book,segs=buildReadingSegments(b);if(!segs.length)return;
   const fp=bookFingerprint(b),bm=loadProgress(b.id);
   const live=TTS.playing&&TTS.bookId===b.id?TTS.segs[TTS.i]:null;   // exact place if already playing
@@ -399,6 +512,7 @@ function startBookReading(mode){
   TTS.cum=[];TTS.total=0;segs.forEach(x=>{TTS.cum.push(TTS.total);TTS.total+=x.text.length});
   saveProgress();refreshReadUI();
   const sid=TTS.sid;
+  if(prem){setMedia();speakPremium(sid);return}
   const go=()=>{if(sid!==TTS.sid)return;TTS.voice=resolveVoice();speakNextChunk(sid)};
   if(speechSynthesis.getVoices().length)go();
   else{
@@ -411,6 +525,7 @@ function startBookReading(mode){
 function speakNextChunk(sid){
   if(sid!==TTS.sid||!TTS.playing)return;
   if(TTS.i>=TTS.segs.length){finishBookReading();return}
+  if(activePremium()){speakPremium(sid);return}
   const seg=TTS.segs[TTS.i],base=TTS.off;
   const u=new SpeechSynthesisUtterance(base?seg.text.slice(base):seg.text);
   if(TTS.voice){u.voice=TTS.voice;u.lang=TTS.voice.lang}
@@ -436,6 +551,7 @@ function speakNextChunk(sid){
 }
 function haltSpeech(){            // stop sound + invalidate stale callbacks; touches no bookmark
   TTS.sid++;TTS.playing=false;
+  stopPremium();
   try{if('speechSynthesis' in window)speechSynthesis.cancel()}catch(e){}
 }
 function stopBookReading(){       // stop and KEEP the bookmark
