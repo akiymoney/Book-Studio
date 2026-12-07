@@ -1,4 +1,4 @@
-import base64, html, json, os, re
+import base64, hashlib, html, json, os, re, urllib.error, urllib.request
 from pathlib import Path
 
 import nh3
@@ -11,6 +11,20 @@ from pydantic import BaseModel
 DB = os.environ["DATABASE_URL"]
 KEY = os.environ.get("BOOKSTUDIO_KEY", "")
 TAGS = {"b", "i", "u", "em", "strong", "h2", "p", "br", "div"}
+
+# Premium narrator (Google Cloud Text-to-Speech, Chirp 3: HD). Set GOOGLE_TTS_KEY on the server to turn it on.
+GKEY = os.environ.get("GOOGLE_TTS_KEY", "")
+VOICES = {
+    "en-US-Chirp3-HD-Charon": "Charon (informative, male)",
+    "en-US-Chirp3-HD-Algieba": "Algieba (smooth, male)",
+    "en-US-Chirp3-HD-Achird": "Achird (friendly, male)",
+    "en-US-Chirp3-HD-Sulafat": "Sulafat (warm, female)",
+    "en-US-Chirp3-HD-Aoede": "Aoede (breezy, female)",
+    "en-US-Chirp3-HD-Gacrux": "Gacrux (mature, female)",
+}
+DEFAULT_VOICE = "en-US-Chirp3-HD-Charon"
+TTS_MAX = 4500        # characters per request (Google's limit is 5000 bytes)
+CACHE_ROWS = 120      # recent audio chunks kept so re-listening costs nothing
 
 SCHEMA = """
 create table if not exists book_books(
@@ -29,6 +43,9 @@ create table if not exists book_revisions(
  id bigserial primary key,
  chapter_id uuid not null references book_chapters(id) on delete cascade,
  version int not null, title text not null, content text not null,
+ created_at timestamptz not null default now());
+create table if not exists book_tts_cache(
+ h text primary key, voice text not null, audio bytea not null,
  created_at timestamptz not null default now());
 """
 
@@ -232,6 +249,72 @@ def import_book(d: dict):
                 (bid, ch.get("title", "Untitled"), i, nh3.clean(ch.get("content", ""), tags=TAGS)),
             )
     return {"id": bid}
+
+
+class TtsIn(BaseModel):
+    text: str
+    voice: str = DEFAULT_VOICE
+
+
+@api.get("/tts/voices")
+def tts_voices():
+    return {
+        "enabled": bool(GKEY),
+        "default": DEFAULT_VOICE,
+        "voices": [{"id": k, "label": v} for k, v in VOICES.items()],
+    }
+
+
+def google_tts(text: str, voice: str) -> bytes:
+    body = json.dumps(
+        {
+            "input": {"text": text},
+            "voice": {"languageCode": "en-US", "name": voice},
+            "audioConfig": {"audioEncoding": "MP3"},
+        }
+    ).encode()
+    req = urllib.request.Request(
+        "https://texttospeech.googleapis.com/v1/text:synthesize",
+        data=body,
+        headers={"Content-Type": "application/json", "x-goog-api-key": GKEY},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return base64.b64decode(json.loads(r.read())["audioContent"])
+    except urllib.error.HTTPError as e:
+        raise HTTPException(502, "Google TTS: " + e.read().decode("utf-8", "replace")[:300])
+    except Exception as e:
+        raise HTTPException(502, "Google TTS unreachable: " + str(e)[:200])
+
+
+@api.post("/tts")
+def tts(t: TtsIn):
+    if not GKEY:
+        raise HTTPException(503, "Premium voice is not set up (GOOGLE_TTS_KEY missing)")
+    if t.voice not in VOICES:
+        raise HTTPException(400, "Unknown voice")
+    text = t.text.strip()
+    if not text:
+        raise HTTPException(400, "No text")
+    if len(text) > TTS_MAX:
+        raise HTTPException(413, "Text too long")
+    h = hashlib.sha256((t.voice + "\n" + text).encode()).hexdigest()
+    with db() as c:
+        r = c.execute("select audio from book_tts_cache where h=%s", (h,)).fetchone()
+    if r:
+        return Response(bytes(r["audio"]), media_type="audio/mpeg")
+    audio = google_tts(text, t.voice)
+    with db() as c:
+        c.execute(
+            "insert into book_tts_cache(h,voice,audio) values(%s,%s,%s) on conflict do nothing",
+            (h, t.voice, audio),
+        )
+        c.execute(
+            "delete from book_tts_cache where h not in "
+            "(select h from book_tts_cache order by created_at desc limit %s)",
+            (CACHE_ROWS,),
+        )
+    return Response(audio, media_type="audio/mpeg")
 
 
 app.include_router(api)
