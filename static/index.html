@@ -56,7 +56,28 @@ body{margin:0;background:#141414;color:var(--paper);font:13px system-ui,sans-ser
 .gate{padding:20vh 21px;display:grid;gap:13px;max-width:377px;margin:auto}
 .gate h1{font:900 3rem/.9 'Arial Black',Impact,sans-serif;color:var(--gold);margin:0}
 .gate input{padding:13px;border-radius:5px;border:0;font:inherit}
-</style></head>
+</style><style>
+/* Futuristic instrument-panel restyle: cyan on black, clipped corners, Fibonacci sizing */
+body{background:#02090a;background-image:linear-gradient(rgba(0,229,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.05) 1px,transparent 1px);background-size:34px 34px;color:#d8fbff}
+.top h1{color:#00e5ff;letter-spacing:.13em;text-shadow:0 0 13px rgba(0,229,255,.55)}
+.btn,select,.chip{background:rgba(0,229,255,.06);color:#aef4ff;border:1px solid rgba(0,229,255,.45);border-radius:0;
+ clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.btn:hover,.chip:hover{background:rgba(0,229,255,.16)}
+.chip.on{background:#00e5ff;color:#02181c}
+.red{background:rgba(255,61,90,.14);border-color:rgba(255,61,90,.6);color:#ffb3c0}
+.sm{background:rgba(2,9,10,.92);border-bottom:1px solid rgba(0,229,255,.3)}
+.card{transition:transform .21s}
+.card:hover{transform:translateY(-3px)}
+.cov{border:1px solid rgba(0,229,255,.5);border-radius:0;
+ clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px);
+ box-shadow:0 0 21px rgba(0,229,255,.12)}
+.card:hover .cov{box-shadow:0 0 34px rgba(0,229,255,.35)}
+.cov.new{border:1px dashed rgba(0,229,255,.55);color:#00e5ff;background:rgba(0,229,255,.04)}
+.meta{color:#d8fbff}.meta span{color:#6fd8e8;opacity:.85}
+.paper{background:#04141a;color:#d8fbff;border:1px solid rgba(0,229,255,.35)}
+::selection{background:#00e5ff;color:#02181c}
+</style>
+</head>
 <body><div id="app"></div>
 <script>
 const $=s=>document.querySelector(s);
