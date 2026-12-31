@@ -97,11 +97,6 @@ api = APIRouter(prefix="/api", dependencies=[Depends(auth)])
 
 @app.on_event("startup")
 def init():
-    # one-time move to Book Studio's own database; does nothing unless
-    # OLD_DATABASE_URL is set and the new database has no books yet.
-    # A failure raises here, so the app does not start on empty books.
-    from book_copy import copy_books
-    copy_books(os.environ.get("OLD_DATABASE_URL", ""), DB, SCHEMA)
     with db() as c:
         c.execute(SCHEMA)
     if KOKORO_PRELOAD:
