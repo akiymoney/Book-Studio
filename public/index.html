@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book Studio</title>
+<style>
+:root{--ink:#161412;--paper:#f3e9d8;--red:#d8432b;--gold:#f0b92b}
+*{box-sizing:border-box}
+body{margin:0;background:#141414;color:var(--paper);font:13px system-ui,sans-serif}
+.hv{font-family:'Arial Black',Impact,sans-serif;font-weight:900}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:13px 13px}
+.top h1{margin:0;font:900 1.6rem/1 'Arial Black',Impact,sans-serif;color:var(--gold)}
+.btn,select{background:#2a2a2a;color:var(--paper);border:0;border-radius:5px;padding:8px 13px;font:inherit}
+.red{background:var(--red)}
+.sm{background:#141414;position:sticky;top:0;z-index:5}
+.bt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st{font-size:.75rem;opacity:.7}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(144px,1fr));gap:13px;padding:5px 13px 34px}
+.card{cursor:pointer}
+.cov{aspect-ratio:2/3;border-radius:5px;background-size:cover;background-position:center;display:flex;align-items:flex-end;padding:13px;font:900 1.4rem/1 'Arial Black',Impact,sans-serif;text-transform:uppercase;color:var(--ink);word-break:break-word}
+.cov.new{background:none;border:2px dashed #555;color:#999;flex-direction:column;align-items:center;justify-content:center;font-size:2.4rem}
+.cov.new small{font:.9rem system-ui}
+.meta{display:flex;flex-direction:column;padding:8px 2px;font-size:.9rem}
+.meta span{opacity:.6;font-size:.8rem}
+.chips{display:flex;gap:5px;overflow-x:auto;padding:0 13px 8px}
+.chip{flex:none;min-width:34px;height:34px;border:0;border-radius:5px;background:#2a2a2a;color:var(--paper);font:inherit}
+.chip.on{background:var(--gold);color:var(--ink);font-weight:800}
+.paper{background:var(--paper);color:var(--ink);min-height:75vh;padding:13px 21px 34px;font-family:Georgia,serif}
+.tb{display:flex;gap:5px;margin-bottom:8px}
+.tb button{width:34px;height:34px;border:2px solid var(--ink);background:none;border-radius:5px;font:inherit;color:var(--ink)}
+.sp{flex:1}
+#ct{width:100%;border:0;background:none;font:900 1.7rem/1.1 'Arial Black',Impact,sans-serif;color:var(--ink);padding:5px 0;outline:none;max-width:40rem;display:block;margin:auto}
+#ed{min-height:50vh;font-size:1.15rem;line-height:1.7;outline:none;max-width:40rem;margin:13px auto}
+#ed div,#ed p{margin:0 0 .8em}
+#ed h2,.read h2{font:800 1.3rem Georgia,serif;margin:1.2em 0 .4em}
+.wc{font:.75rem system-ui;opacity:.6;max-width:40rem;margin:auto}
+.read{background:var(--paper);color:var(--ink);font:1.1rem/1.75 Georgia,serif;padding:21px 21px 89px;min-height:100vh}
+.read section{max-width:38rem;margin:0 auto 3rem}
+.tp{text-align:center;padding:8vh 0}
+.tp h1{font:900 2.4rem/1 'Arial Black',Impact,sans-serif;text-transform:uppercase}
+.tp img{max-width:60%;border-radius:3px;margin-bottom:21px}
+.cn{text-align:center;letter-spacing:.2em;font:.8rem system-ui;text-transform:uppercase;color:var(--red)}
+.ctt{text-align:center;font:900 1.7rem 'Arial Black',Impact,sans-serif;margin:.2em 0 1.2em}
+.x{position:fixed;top:8px;right:8px}
+.gate{padding:20vh 21px;display:grid;gap:13px;max-width:377px;margin:auto}
+.gate h1{font:900 3rem/.9 'Arial Black',Impact,sans-serif;color:var(--gold);margin:0}
+.gate input{padding:13px;border-radius:5px;border:0;font:inherit}
+</style><style>
+/* Futuristic instrument-panel restyle: cyan on black, clipped corners, Fibonacci sizing */
+:root{--color-1:#8EA2C5;--color-2:#C5958E;--color-3:#BEC58E}
+body{background:#0d0f14;background-image:linear-gradient(rgba(142,162,197,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(142,162,197,.06) 1px,transparent 1px);background-size:34px 34px;color:#e8ecf4}
+.top h1{color:var(--color-1);letter-spacing:.13em;text-shadow:0 0 13px rgba(142,162,197,.55)}
+.btn,select,.chip{background:rgba(142,162,197,.08);color:#cdd8ee;border:1px solid rgba(142,162,197,.5);border-radius:0;
+ clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
+.btn:hover,.chip:hover{background:rgba(197,149,142,.22)}
+.chip.on{background:var(--color-1);color:#10131c}
+.red{background:rgba(197,149,142,.16);border-color:rgba(197,149,142,.65);color:#eccfc9}
+.sm{background:rgba(13,15,20,.92);border-bottom:1px solid rgba(142,162,197,.35)}
+.card{transition:transform .21s}
+.card:hover{transform:translateY(-3px)}
+.cov{border:1px solid rgba(190,197,142,.55);border-radius:0;
+ clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px);
+ box-shadow:0 0 21px rgba(142,162,197,.14)}
+.card:hover .cov{box-shadow:0 0 34px rgba(197,149,142,.4)}
+.cov.new{border:1px dashed rgba(142,162,197,.55);color:var(--color-1);background:rgba(190,197,142,.06)}
+.meta{color:#e8ecf4}.meta span{color:var(--color-3);opacity:.85}
+.paper{background:#12151f;color:#e8ecf4;border:1px solid rgba(197,149,142,.4)}
+::selection{background:var(--color-1);color:#10131c}
+</style>
+</head>
+<body><div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const COL=['#d8432b','#2d8f93','#f0b92b','#c9b99a','#7a9e8e','#e8795a'];
+const col=t=>COL[[...t].reduce((a,c)=>a+c.charCodeAt(0),0)%COL.length];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let KEY=localStorage.getItem('bs_key')||'';
+let S={view:'lib',books:[],book:null,ci:0,status:'',dirty:false,saving:false,again:false,timer:null};
+const cur=()=>S.book&&S.book.chapters[S.ci];
+
+async function api(path,o={}){
+  const h={'X-Key':KEY,...(o.headers||{})};
+  if(o.json)h['Content-Type']='application/json';
+  const r=await fetch('/api'+path,{method:o.method,headers:h,body:o.json?JSON.stringify(o.json):o.body});
+  if(r.status===401){KEY='';localStorage.removeItem('bs_key');render();throw Object.assign(new Error('auth'),{status:401})}
+  if(!r.ok)throw Object.assign(new Error(r.status),{status:r.status});
+  return (r.headers.get('content-type')||'').includes('json')?r.json():r;
+}
+function stat(t){S.status=t;const e=$('#st');if(e)e.textContent=t}
+
+function render(){
+  const a=$('#app');
+  if(!KEY){a.innerHTML=`<div class="gate"><h1>BOOK<br>STUDIO</h1><input id="k" type="password" placeholder="Owner key"><button class="btn red" onclick="setKey()">Enter</button></div>`;return}
+  if(S.view==='lib')return lib(a);
+  if(S.view==='read')return read(a);
+  edit(a);
+}
+function setKey(){KEY=$('#k').value.trim();localStorage.setItem('bs_key',KEY);loadLib()}
+async function loadLib(){
+  try{S.books=await api('/books');S.view='lib';render()}
+  catch(e){if(e.status!==401)$('#app').innerHTML='<p style="padding:20px">Could not reach your books. Check your connection and <a href="" style="color:#f0b92b">reload</a>.</p>'}
+}
+function lib(a){
+  a.innerHTML=`<header class="top"><h1>BOOK STUDIO</h1><button class="btn" onclick="$('#imp').click()">Import</button><input id="imp" type="file" accept=".json" hidden onchange="imp(this)"></header>
+  <div class="grid">${S.books.map(b=>`<div class="card" onclick="openBook('${b.id}')"><div class="cov" style="background-color:${col(b.title)};${b.has_cover?`background-image:url(/cover/${b.id}?t=${Date.parse(b.updated_at)})`:''}">${b.has_cover?'':esc(b.title)}</div><div class="meta"><b>${esc(b.title)}</b><span>${esc(b.author)}${b.author?' · ':''}${b.chapters} ch.</span></div></div>`).join('')}
+  <div class="card" onclick="newBook()"><div class="cov new">+<small>New book</small></div></div></div>`;
+}
+async function newBook(){
+  const t=prompt('Book title');if(!t)return;
+  const r=await api('/books',{method:'POST',json:{title:t}});openBook(r.id);
+}
+async function imp(el){
+  const f=el.files[0];if(!f)return;
+  let id=null;
+  try{
+    const d=JSON.parse(await f.text()),chs=d.chapters||[],enc=new TextEncoder();
+    const parts=[];let cur=[],size=0;
+    for(const c of chs){
+      const n=enc.encode(c.content||'').length;
+      if(cur.length&&size+n>100000){parts.push(cur);cur=[];size=0}
+      cur.push(c);size+=n;
+    }
+    if(cur.length||!parts.length)parts.push(cur);
+    const r=await api('/import',{method:'POST',json:{title:d.title,subtitle:d.subtitle,author:d.author,cover_b64:d.cover_b64,cover_type:d.cover_type,chapters:parts[0]}});
+    id=r.id;
+    for(let i=1;i<parts.length;i++)await api('/books/'+id+'/import',{method:'POST',json:{chapters:parts[i]}});
+    openBook(id);
+  }catch(e){
+    if(id)try{await api('/books/'+id,{method:'DELETE'})}catch(_){}
+    alert('Import failed');
+  }
+}
+async function openBook(id){
+  S.book=await api('/books/'+id);S.ci=0;S.dirty=false;
+  for(const c of S.book.chapters){ // recover unsaved drafts kept locally
+    const d=localStorage.getItem('d_'+c.id);if(!d)continue;
+    const x=JSON.parse(d);Object.assign(c,{title:x.t,content:x.c});
+    try{const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version}});c.version=r.version;localStorage.removeItem('d_'+c.id)}catch(e){}
+  }
+  S.view='edit';stat('Saved');render();
+}
+function edit(a){
+  const b=S.book,c=cur();
+  a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">${esc(b.title)}</b><span id="st">${S.status}</span>
+  <select onchange="act(this)"><option value="">⋯</option><option value="read">Read</option><option value="meta">Title / author</option><option value="cover">Upload cover</option><option value="md">Export Markdown</option><option value="txt">Export TXT</option><option value="json">Backup JSON</option><option value="del">Delete book</option></select>
+  <input id="cf" type="file" accept="image/*" hidden onchange="cover(this)"></header>
+  <div class="chips">${b.chapters.map((x,i)=>`<button class="chip ${i===S.ci?'on':''}" onclick="go(${i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
+  <div class="paper"><div class="tb"><button onmousedown="fmt(event,'bold')"><b>B</b></button><button onmousedown="fmt(event,'italic')"><i>I</i></button><button onmousedown="fmt(event,'h')">H</button><span class="sp"></span><button onclick="mv(-1)">↑</button><button onclick="mv(1)">↓</button><button onclick="delCh()">🗑</button></div>
+  <input id="ct" value="${esc(c.title)}" placeholder="Chapter title" oninput="cur().title=this.value;dirty()">
+  <div id="ed" contenteditable="true" spellcheck="true">${c.content}</div><div class="wc" id="wc"></div></div>`;
+  const ed=$('#ed');
+  ed.oninput=()=>{c.content=ed.innerHTML;dirty();wc()};
+  ed.onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))};
+  wc();
+}
+function wc(){const n=(cur().content.replace(/<[^>]+>/g,' ').trim().split(/\s+/).filter(Boolean)).length;$('#wc').textContent=n+' words'}
+function fmt(e,k){
+  e.preventDefault();
+  if(k==='h')document.execCommand('formatBlock',false,document.queryCommandValue('formatBlock').toLowerCase()==='h2'?'p':'h2');
+  else document.execCommand(k);
+  cur().content=$('#ed').innerHTML;dirty();
+}
+function dirty(){
+  S.dirty=true;stat('Unsaved');const c=cur();
+  try{localStorage.setItem('d_'+c.id,JSON.stringify({t:c.title,c:c.content}))}catch(e){}
+  clearTimeout(S.timer);S.timer=setTimeout(()=>save(false),1500);
+}
+async function save(snap){
+  clearTimeout(S.timer);const c=cur();
+  if(!c||(!S.dirty&&!snap))return;
+  if(S.saving){S.again=true;return}
+  S.saving=true;S.dirty=false;stat('Saving…');
+  try{
+    const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version,snap:!!snap}});
+    c.version=r.version;if(!S.dirty)localStorage.removeItem('d_'+c.id);stat(S.dirty?'Unsaved':'Saved');
+  }catch(e){
+    S.dirty=true;stat(e.status===409?'Conflict: reload page':'Save failed, retrying…');
+    if(e.status!==409)S.timer=setTimeout(()=>save(false),6000);
+  }
+  S.saving=false;
+  if(S.again){S.again=false;save(false)}
+}
+async function flush(snap){await save(snap);while(S.saving)await sleep(150)}
+async function go(i){await flush();S.ci=i;render()}
+async function back(){await flush();loadLib()}
+async function addCh(){
+  await flush();const r=await api('/books/'+S.book.id+'/chapters',{method:'POST'});
+  S.book.chapters.push(r);S.ci=S.book.chapters.length-1;render();
+}
+async function delCh(){
+  const L=S.book.chapters;if(L.length<2)return alert('A book needs at least one chapter.');
+  if(!confirm('Delete this chapter?'))return;
+  const c=cur();clearTimeout(S.timer);S.dirty=false;
+  await api('/chapters/'+c.id,{method:'DELETE'});localStorage.removeItem('d_'+c.id);
+  L.splice(S.ci,1);S.ci=Math.max(0,S.ci-1);render();
+}
+async function mv(d){
+  const L=S.book.chapters,j=S.ci+d;if(j<0||j>=L.length)return;
+  await flush();[L[S.ci],L[j]]=[L[j],L[S.ci]];S.ci=j;
+  await api('/books/'+S.book.id+'/order',{method:'PUT',json:{ids:L.map(x=>x.id)}});render();
+}
+async function act(sel){
+  const v=sel.value;sel.value='';const b=S.book;
+  if(v==='read'){await flush();S.view='read';render()}
+  else if(v==='meta'){
+    const t=prompt('Title',b.title);if(t===null)return;
+    const au=prompt('Author',b.author||'');if(au===null)return;
+    await api('/books/'+b.id,{method:'PATCH',json:{title:t||b.title,subtitle:b.subtitle||'',author:au}});
+    b.title=t||b.title;b.author=au;render();
+  }
+  else if(v==='cover')$('#cf').click();
+  else if(v==='del'){
+    if(!confirm('Delete "'+b.title+'" permanently? Export a backup first if unsure.'))return;
+    await api('/books/'+b.id,{method:'DELETE'});loadLib();
+  }
+  else if(v){
+    await flush(true);
+    const blob=v==='json'?(await (await api(`/books/${b.id}/export?fmt=json`)).blob()):new Blob([bookExport(b,v==='md')],{type:'text/plain;charset=utf-8'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+    a.download=(b.title||'book')+'.'+v;a.click();
+  }
+}
+const ENT={amp:'&',lt:'<',gt:'>',quot:'"',apos:"'",nbsp:'\u00a0',hellip:'…',mdash:'—',ndash:'–',lsquo:'‘',rsquo:'’',ldquo:'“',rdquo:'”',copy:'©',reg:'®',trade:'™',deg:'°',middot:'·',bull:'•',laquo:'«',raquo:'»',eacute:'é',egrave:'è',agrave:'à',ccedil:'ç',uuml:'ü',ouml:'ö',auml:'ä',szlig:'ß',ntilde:'ñ',iexcl:'¡',iquest:'¿'};
+function unesc(t){
+  return t.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]+);/g,(m,e)=>{
+    if(e[0]==='#'){const n=e[1]==='x'||e[1]==='X'?parseInt(e.slice(2),16):parseInt(e.slice(1),10);return Number.isFinite(n)?String.fromCodePoint(n):m}
+    return e in ENT?ENT[e]:m;
+  });
+}
+function toText(h,md){
+  h=String(h??'').replace(/<h2>(.*?)<\/h2>/gs,(m,x)=>md?`\n\n### ${x}\n\n`:`\n\n${x}\n\n`);
+  if(md){
+    h=h.replace(/<(b|strong)>(.*?)<\/\1>/gs,(m,t,x)=>`**${x}**`);
+    h=h.replace(/<(i|em)>(.*?)<\/\1>/gs,(m,t,x)=>`*${x}*`);
+  }
+  h=h.replace(/<br\s*\/?>|<\/p>|<\/div>/g,'\n');
+  return unesc(h.replace(/<[^>]+>/g,'')).trim();
+}
+function bookExport(b,md){
+  const parts=[(md?'# ':'')+b.title];
+  if(b.subtitle)parts.push(b.subtitle);
+  if(b.author)parts.push('by '+b.author);
+  b.chapters.forEach((ch,i)=>{
+    parts.push((md?'## ':'')+`Chapter ${i+1}: ${ch.title}`);
+    parts.push(toText(ch.content,md));
+  });
+  return parts.join('\n\n');
+}
+function shrink(f){return new Promise(res=>{const i=new Image();i.onload=()=>{const s=Math.min(1,800/i.width),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(res,'image/jpeg',.85)};i.src=URL.createObjectURL(f)})}
+async function cover(el){
+  const f=el.files[0];if(!f)return;stat('Uploading cover…');
+  try{await api(`/books/${S.book.id}/cover`,{method:'PUT',body:await shrink(f),headers:{'Content-Type':'image/jpeg'}});S.book.has_cover=true;S.book.cv=Date.now();stat('Cover saved')}
+  catch(e){stat('Cover failed')}
+}
+function read(a){
+  const b=S.book;
+  a.innerHTML=`<div class="read"><button class="btn x" onclick="S.view='edit';render()">✕ Close</button>
+  <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
+  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1}</div><div class="ctt">${esc(c.title)}</div>${c.content}</section>`).join('')}</div>`;
+  scrollTo(0,0);
+}
+
+window.addEventListener('beforeunload',e=>{if(S.dirty){e.preventDefault();e.returnValue=''}});
+KEY?loadLib():render();
+</script></body></html>
