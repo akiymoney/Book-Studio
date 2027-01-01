@@ -1,0 +1,17 @@
+{
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "wrangler": "^4.177.0"
+  },
+  "name": "book-studio",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test test/test_book.mjs"
+  },
+  "type": "module"
+}
