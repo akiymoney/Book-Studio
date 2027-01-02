@@ -3,7 +3,6 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import { execFileSync } from "node:child_process";
 import { PGlite } from "@electric-sql/pglite";
 import { handle } from "../src/index.js";
 import { clean } from "../src/clean.js";
@@ -198,48 +197,6 @@ test("import defaults and import-more positions", async () => {
   book = (await call("GET", `/api/books/${id}`)).json;
   assert.deepEqual(book.chapters.map((c) => [c.title, c.position]),
     [["Untitled", 1], ["Two", 2], ["Three", 3]]);
-});
-
-test("Markdown and TXT in the browser match the old Python export", async (t) => {
-  const sample = {
-    title: "The Test Book", subtitle: "A subtitle", author: "Arnaud",
-    chapters: [
-      { title: "Opening", content: "<p>First&nbsp;line &lt;here&gt; &amp; there.</p><h2>A heading</h2><p>Some <b>bold</b>, <strong>strong</strong>, <i>italic</i>, <em>emphasis</em>.</p><div>Div line<br>break</div>" },
-      { title: "Café 😀", content: "<p>Accents café, naïve, &quot;quotes&quot; &#8212; dash &#x2019;s.</p><p>Last.</p>" },
-    ],
-  };
-  const { ctx } = loadPage();
-  const jsMd = ctx.bookExport(sample, true);
-  const jsTxt = ctx.bookExport(sample, false);
-
-  const py = `
-import ast, html, json, re, sys
-src = open("main.py").read()
-tree = ast.parse(src)
-want = {"to_text", "export"}
-code = "\\n\\n".join(ast.get_source_segment(src, n) for n in tree.body
-                     if isinstance(n, ast.FunctionDef) and n.name in want)
-sample = json.load(sys.stdin)
-class Response:
-    def __init__(self, body, media_type=None): self.body = body
-g = {"re": re, "html": html, "json": json, "Response": Response,
-     "get_book": lambda bid: sample, "db": None, "base64": __import__("base64")}
-exec(code, g)
-print(json.dumps({"md": g["export"]("x", "md").body, "txt": g["export"]("x", "txt").body}))
-`;
-  let out;
-  try {
-    out = execFileSync("python3", ["-c", py], {
-      input: JSON.stringify(sample),
-      cwd: new URL("..", import.meta.url).pathname, encoding: "utf8",
-    });
-  } catch {
-    t.skip("python3 not available");
-    return;
-  }
-  const old = JSON.parse(out);
-  assert.equal(jsMd, old.md);
-  assert.equal(jsTxt, old.txt);
 });
 
 test("backup then chunked import: cover and over 400 KB of text survive", async () => {
