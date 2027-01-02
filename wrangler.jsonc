@@ -12,8 +12,8 @@
       "/cover/*"
     ]
   },
-  "ai": {
-    "binding": "AI"
+  "vars": {
+    "AZURE_SPEECH_REGION": "eastus"
   },
   "observability": {
     "enabled": true

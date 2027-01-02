@@ -1,7 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { Buffer } from "node:buffer";
 import { clean } from "./clean.js";
-import { speak, MAX_TEXT } from "./speak.js";
+import { speak, MAX_TEXT, VOICES } from "./speak.js";
 import {
   LIST, CREATE, BOOK, BACKUP, ADD_CHAPTER, SAVE, ORDER,
   VERSIONS, VERSION, ADD_VERSION,
@@ -182,11 +182,12 @@ export async function handle(req, env, sql) {
       const text = d ? str(d.text, "").trim() : "";
       if (!text) return fail(400, "No text");
       if (text.length > MAX_TEXT) return fail(413, "Text too long");
-      try {
-        return (await speak(env.AI, text, d.voice)) ?? fail(400, "Unknown voice");
-      } catch {
-        return fail(502, "Voice not available");
-      }
+      if (!VOICES.includes(d.voice)) return fail(400, "Unknown voice");
+      if (!env.AZURE_SPEECH_KEY) return fail(503, "Voice not set up");
+      const r = await speak(env, text, d.voice);
+      if (r.ok) return new Response(r.body, { headers: { "Content-Type": "audio/mpeg" } });
+      // 429: too fast or the free month is used up. 502 with the status for the rest (401: wrong key or region).
+      return r.status === 429 ? fail(429, "Limit reached") : fail(502, "Voice error " + r.status);
     }
 
     if (seg[1] === "versions" && seg.length === 3 && req.method === "GET") {

@@ -43,7 +43,8 @@ function loadPage(extraFetch) {
   const ctx = {
     console, setTimeout, clearTimeout, TextEncoder, URL, Blob,
     localStorage: { getItem: () => KEY, setItem() {}, removeItem() {} },
-    document: { querySelector: () => app, createElement: () => ({ click() {} }) },
+    document: { querySelector: () => app, createElement: () => ({ click() {} }), body: { classList: { toggle() {} } } },
+    Audio: class { pause() {} async play() {} }, navigator: {},
     window: { addEventListener() {} },
     alert: (m) => alerts.push(m),
     prompt: () => null, confirm: () => true, scrollTo() {},
