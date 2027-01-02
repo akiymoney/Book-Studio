@@ -1,0 +1,40 @@
+// Old versions and unsaved drafts. Runs against a throwaway Postgres (PGlite). Never the live database.
+import {test,before} from 'node:test';import assert from 'node:assert/strict';import fs from 'fs';import vm from 'vm';
+import {PGlite} from '@electric-sql/pglite';import {handle} from '../src/index.js';
+let db,sql;const env={BOOKSTUDIO_KEY:'k'};
+before(async()=>{db=new PGlite();await db.exec(fs.readFileSync('schema.sql','utf8'));sql={query:async(t,p)=>(await db.query(t,p)).rows}});
+const call=async(m,p,b)=>{const r=await handle(new Request('http://x'+p,{method:m,headers:{'X-Key':'k'},body:b&&JSON.stringify(b)}),env,sql);const t=await r.text();let j;try{j=JSON.parse(t)}catch{}return{s:r.status,j}};
+const mk=async()=>{const id=(await call('POST','/api/books',{title:'B'})).j.id;const c=(await call('GET','/api/books/'+id)).j.chapters[0];return{id,cid:c.id}};
+const put=(cid,c,v,x={})=>call('PUT','/api/chapters/'+cid,{title:'T',content:c,version:v,...x});
+const vers=async cid=>(await call('GET',`/api/chapters/${cid}/versions`)).j;
+const txt=async cid=>Promise.all((await vers(cid)).map(async x=>(await call('GET','/api/versions/'+x.id)).j.content));
+const age=(cid,m)=>db.exec(`update book_chapters set updated_at=updated_at-interval '${m} minutes' where id='${cid}';update book_revisions set created_at=created_at-interval '${m} minutes' where chapter_id='${cid}'`);
+const W='word '.repeat(50);
+test('session keeps first text, throttles, next session keeps last text',async()=>{const{cid}=await mk();
+ await put(cid,W+'1',1);assert.equal((await vers(cid)).length,0); // empty chapter is not a version
+ await put(cid,W+'2',2);await put(cid,W+'3',3);await put(cid,W+'4',4);assert.deepEqual(await txt(cid),[W+'1']);
+ await age(cid,11);await put(cid,W+'5',5);assert.deepEqual(await txt(cid),[W+'4',W+'1']);
+ assert.equal((await vers(cid))[0].words,51);});
+test('big deletion is kept at once',async()=>{const{cid}=await mk();await put(cid,W+'a',1);await put(cid,W+'b',2);await put(cid,W+'c',3);await put(cid,'x',4);assert.deepEqual(await txt(cid),[W+'c',W+'a'])});
+test('stale save 409 and keeps nothing',async()=>{const{cid}=await mk();await put(cid,W,1);assert.equal((await put(cid,'x',1)).s,409);assert.equal((await vers(cid)).length,0)});
+test('same text makes no version',async()=>{const{cid}=await mk();await put(cid,W,1);await age(cid,20);await put(cid,W,2);assert.equal((await vers(cid)).length,0)});
+test('draft added as version does not block keeping server text',async()=>{const{cid}=await mk();await put(cid,W+'srv',1);await age(cid,60);
+ assert.equal((await call('POST',`/api/chapters/${cid}/versions`,{title:'D',content:'<div onclick=1>draft</div>'})).s,200);await put(cid,W+'new',2);assert.deepEqual(await txt(cid),[W+'srv','<div>draft</div>'])});
+test('newest 30 plus last of each day',async()=>{const{cid}=await mk();let v=1;await put(cid,W+'0',v++);
+ await db.exec(`insert into book_revisions(chapter_id,version,title,content,created_at) select '${cid}',1,'o','old'||d||'-'||h,timestamptz '2026-12-01 12:00-06'+d*interval '1 day'+h*interval '1 hour' from generate_series(0,4)d,generate_series(0,2)h order by d,h`);
+ for(let i=1;i<=35;i++)await put(cid,W+i,v++,{keep:true});const t=await txt(cid);assert.equal(t[0],W+'34');
+ assert.equal(t.filter(x=>x.startsWith('word')).length,30);assert.deepEqual(t.filter(x=>x.startsWith('old')),['old4-2','old3-2','old2-2','old1-2','old0-2'])});
+test('routes',async()=>{const u='00000000-0000-4000-8000-000000000000';assert.equal((await call('GET','/api/versions/abc')).s,404);assert.equal((await call('GET','/api/versions/999999')).s,404);assert.equal((await call('POST',`/api/chapters/${u}/versions`,{title:'',content:''})).s,404);assert.equal((await call('GET','/api/chapters/x/versions')).s,404)});
+function page(store,net={}){const js=fs.readFileSync('public/index.html','utf8').match(/<script>([\s\S]*)<\/script>/)[1];const app={innerHTML:'',textContent:''},alerts=[];
+ const ctx={console,setTimeout,clearTimeout,TextEncoder,URL,Blob,localStorage:{getItem:k=>k==='bs_key'?'k':store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},document:{querySelector:()=>app,createElement:()=>({click(){}})},window:{addEventListener(){}},alert:m=>alerts.push(m),confirm:()=>true,prompt:()=>null,scrollTo(){},fetch:async(u,o={})=>{if(net.fail&&o.method)throw new Error('net');if(net.hook)await net.hook(u,o);return handle(new Request('http://x'+u,o),env,sql)}};
+ vm.createContext(ctx);vm.runInContext(js,ctx);return{run:c=>vm.runInContext(c,ctx),alerts,app}}
+const cont=async id=>(await call('GET','/api/books/'+id)).j.chapters[0].content;
+test('draft: same version is saved',async()=>{const{id,cid}=await mk();await put(cid,W,1);const s=new Map([['d_'+cid,JSON.stringify({t:'T',c:W+'more',v:2})]]);const p=page(s);await p.run(`openBook('${id}')`);assert.equal(await cont(id),W+'more');assert.equal(s.size,0);assert.equal(p.alerts.length,0)});
+for(const v of [1,undefined])test('draft: older version '+v+' never overwrites',async()=>{const{id,cid}=await mk();await put(cid,W+'newer',1);const s=new Map([['d_'+cid,JSON.stringify({t:'T',c:W+'stale',v})]]);const p=page(s);await p.run(`openBook('${id}')`);assert.equal(await cont(id),W+'newer');assert.deepEqual(await txt(cid),[W+'stale']);assert.equal(s.size,0);assert.equal(p.alerts.length,1)});
+test('draft: no network keeps draft and does not open',async()=>{const{id,cid}=await mk();const s=new Map([['d_'+cid,JSON.stringify({t:'T',c:'d',v:1})]]);const p=page(s,{fail:true});await p.run(`openBook('${id}')`);assert.equal(s.size,1);assert.equal(p.run('S.book'),null);assert.equal(p.alerts.length,1)});
+test('typing during a save keeps a draft with the new version',async()=>{const{id,cid}=await mk();const s=new Map();const net={};const p=page(s,net);await p.run(`openBook('${id}')`);
+ net.hook=async(u,o)=>{if(o.method==='PUT'){net.hook=null;p.run(`cur().content='two';dirty()`)}};
+ p.run(`cur().content='one';dirty()`);await p.run('save()');assert.equal(JSON.parse(s.get('d_'+cid)).v,2);await p.run('flush()');assert.equal(await cont(id),'two');assert.equal(s.size,0)});
+test('screen: list, open, restore keeps current text',async()=>{const{id,cid}=await mk();await put(cid,W+'1',1);await put(cid,W+'2',2);await put(cid,W+'3',3);const p=page(new Map());await p.run(`openBook('${id}')`);
+ await p.run('openVersions()');assert.match(p.app.innerHTML,/51 words/);const vid=(await vers(cid))[0].id;await p.run(`openVersion(${vid})`);assert.ok(p.app.innerHTML.includes('Restore'));await p.run('restore()');
+ assert.equal(await cont(id),W+'1');assert.deepEqual(await txt(cid),[W+'3',W+'1']);assert.equal(p.run('S.view'),'edit')});
