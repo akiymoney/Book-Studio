@@ -66,7 +66,7 @@ body{background:#0d0f14;background-image:linear-gradient(rgba(142,162,197,.06) 1
 .paper{background:#12151f;color:#e8ecf4;border:1px solid rgba(197,149,142,.4)}
 #ct,.tb button{color:#e8ecf4}.tb button{border-color:rgba(142,162,197,.5)}
 .vb{display:flex;justify-content:space-between;gap:13px;width:100%;margin:0 0 8px;text-align:left}.vt{max-width:40rem;margin:13px auto;font:900 1.7rem/1.1 'Arial Black',Impact,sans-serif}.vc{max-width:40rem;margin:13px auto;font-size:1.15rem;line-height:1.7}.vc div,.vc p{margin:0 0 .8em}
-.btn.x{background:#0d0f14}.x.li{right:116px}#pl{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 13px calc(8px + env(safe-area-inset-bottom));background:#0d0f14;color:#e8ecf4;border-top:1px solid rgba(142,162,197,.5)}#pl[hidden]{display:none}#pl span{flex:1;min-width:110px;font-size:.9rem}#pl select{width:auto;min-width:0}body.pl{padding-bottom:130px}
+.btn.x{background:#0d0f14}.x.li{right:116px}#pl{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 13px calc(8px + env(safe-area-inset-bottom));background:#0d0f14;color:#e8ecf4;border-top:1px solid rgba(142,162,197,.5);font-size:.9rem}#pl[hidden]{display:none}#pl .pr{display:flex;gap:10px;align-items:center;width:100%;font-variant-numeric:tabular-nums}#pr{flex:1;min-width:0;height:32px;margin:0;accent-color:#8EA2C5}#pl i{flex:1}#pl select{width:78px;min-width:0;padding:8px 6px}#pl .btn{padding:8px 11px}#pm{width:100%}#pm:empty{display:none}body.pl{padding-bottom:140px}.cl{border:1px solid currentColor;background:none;color:inherit;border-radius:50%;width:32px;height:32px;margin-left:8px;padding:0;vertical-align:middle}::highlight(now){background-color:rgba(240,185,43,.5)}
 ::selection{background:var(--color-1);color:#10131c}
 </style>
 </head>
@@ -250,7 +250,7 @@ async function act(sel){
   else if(v==='cover')$('#cf').click();
   else if(v==='del'){
     if(!confirm('Delete "'+b.title+'" permanently? Export a backup first if unsure.'))return;
-    await api('/books/'+b.id,{method:'DELETE'});loadLib();
+    await api('/books/'+b.id,{method:'DELETE'});await loadLib();localStorage.removeItem('m_'+b.id);
   }
   else if(v){
     await flush();
@@ -293,16 +293,16 @@ async function cover(el){
 }
 function read(a){
   const b=S.book;
-  a.innerHTML=`<div class="read"><button class="btn x" onclick="S.view='edit';render()">✕ Close</button><button class="btn x li" onclick="listen()">🔊 Listen</button>
+  a.innerHTML=`<div class="read"><button class="btn x" onclick="S.view='edit';render()">✕ Close</button><button class="btn x li" onclick="listen()">🔊 ${marked()?'Continue':'Listen'}</button>
   <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
-  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1}</div><div class="ctt">${esc(c.title)}</div>${c.content}</section>`).join('')}</div>`;
-  scrollTo(0,0);
+  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1} <button class="cl" onclick="start('${c.id}')" title="Listen to this chapter">▶</button></div><div class="ctt">${esc(c.title)}</div><div data-c="${c.id}">${c.content}</div></section>`).join('')}</div>`;
+  scrollTo(0,0);show(true);
 }
 
 // ---- Read aloud ----
 const VOICES=['Ava','Andrew','Emma','Brian'],SPEEDS=[.8,.9,1,1.1,1.25,1.5,1.75,2];
 const A=new Audio(),pick=(k,l,d)=>{const v=localStorage.getItem(k);return l.map(String).includes(v)?v:d};
-let P={on:false,run:0,id:null,i:0,t:'',msg:'',wait:new Map(),url:'',voice:pick('bs_voice',VOICES,'Ava'),speed:pick('bs_speed',SPEEDS,'1')};
+let P={on:false,run:0,id:null,i:0,t:'',ready:false,drag:false,saved:0,chars:1500,secs:100,msg:'',wait:new Map(),url:'',voice:pick('bs_voice',VOICES,'Ava'),speed:pick('bs_speed',SPEEDS,'1')};
 function paras(html){ // what is worth reading, one entry per line of text
   return unesc(String(html??'').replace(/<\/?(?:div|p|h2)>|<br>/g,'\n').replace(/<[^>]+>/g,'')).split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>/[\p{L}\p{N}]/u.test(x));
 }
@@ -317,7 +317,9 @@ function cut(p){ // a very long paragraph, cut at the ends of sentences
   if(b.trim())out.push(b);return out.map(x=>x.trim());
 }
 // Parts of about 10 to 30 seconds. Where a part ends depends on the text itself, so a change only makes the parts around it new.
+let memo={};
 function parts(c){
+  if(memo.L&&memo.c===c.content&&memo.h===c.title)return memo.L;
   const ps=paras(c.content),out=[];let b=[],n=0,at=0;
   if(c.title&&/[\p{L}\p{N}]/u.test(c.title)&&ps[0]!==c.title.trim())out.push({t:end(c.title.trim()),p:-1});
   ps.forEach((p,i)=>{for(const x of cut(p)){
@@ -325,7 +327,7 @@ function parts(c){
     if(n>=400||(n>=120&&[...x].reduce((a,ch)=>(a*31+ch.charCodeAt(0))>>>0,7)%2===0)){out.push({t:b.join('\n'),p:at});b=[];n=0}
   }});
   if(b.length)out.push({t:b.join('\n'),p:at});
-  return out;
+  memo={c:c.content,h:c.title,L:out};return out;
 }
 const end=x=>/[.!?…:;,—–-]["”’')\]]*$/.test(x)?x:x+'.';
 const chap=()=>S.book&&S.book.chapters.find(c=>c.id===P.id);
@@ -334,13 +336,29 @@ function cursorPara(){ // the paragraph the cursor is in, or -1
   if(!ed||!s.rangeCount||document.activeElement!==ed||!ed.contains(s.anchorNode))return -1;
   const r=document.createRange(),d=document.createElement('div');
   r.setStart(ed,0);r.setEnd(s.anchorNode,s.anchorOffset);d.append(r.cloneContents());
-  return paras(d.innerHTML.replace(/<div>\s*<\/div>$/,'')).length-1;
+  return Math.max(0,paras(d.innerHTML.replace(/<div>\s*<\/div>$/,'')).length-1);
 }
-function listen(){
-  const k=cursorPara();P.id=cur().id;P.on=true;
-  const L=parts(cur());let i=0;
-  if(k>0)L.forEach((x,j)=>{if(x.p<=k)i=j});
-  say(i);
+function near(L,t,i){ // where a part is now, or -1: the text may have changed
+  let k=-1;L.forEach((x,j)=>{if(x.t===t&&(k<0||Math.abs(j-i)<Math.abs(k-i)))k=j});return k;
+}
+// The bookmark: where listening stopped, one per book, kept on this device
+function mark(){
+  const c=P.on&&chap();if(!c||!P.t)return;
+  P.saved=Date.now();
+  try{localStorage.setItem('m_'+S.book.id,JSON.stringify({c:c.id,t:P.t,i:P.i,f:P.ready&&A.duration?Math.min(A.currentTime/A.duration,1):P.f||0}))}catch(e){}
+}
+function marked(){
+  let m;try{m=JSON.parse(localStorage.getItem('m_'+S.book.id))}catch(e){}
+  const c=m&&S.book.chapters.find(x=>x.id===m.c),L=c?parts(c):[];if(!L.length)return null;
+  const k=near(L,m.t,m.i);
+  return {id:c.id,i:k<0?Math.min(m.i,L.length-1):k,f:k<0?0:m.f};
+}
+function start(id,i=0,f=0){P.id=id;P.on=true;P.jump=true;say(i,f)}
+function listen(){ // from the cursor, else from the bookmark, else from the top
+  const c=cur(),m=marked(),k=S.view==='edit'?cursorPara():-1;
+  if(k>=0){let i=0;if(k>0)parts(c).forEach((x,j)=>{if(x.p<=k)i=j});return start(c.id,i)}
+  if(m&&(S.view==='read'||m.id===c.id))return start(m.id,m.i,m.f);
+  start(c.id);
 }
 async function sound(t){ // address of the audio; parts heard before come from this device
   const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(P.voice+'|'+t));
@@ -354,19 +372,22 @@ async function sound(t){ // address of the audio; parts heard before come from t
   })().finally(()=>P.wait.delete(k)));
   return P.wait.get(k);
 }
-async function say(i){
+async function say(i,f=0){
   const my=++P.run,c=chap();A.pause();if(!c)return hush();
   const L=parts(c);
   if(i>=L.length){
     const B=S.book.chapters,n=B[B.indexOf(c)+1];
-    if(!n)return hush();
+    if(!n){const id=S.book.id;hush();localStorage.removeItem('m_'+id);return} // the book is finished
     P.id=n.id;return say(0);
   }
-  P.i=Math.max(0,i);P.t=L[P.i].t;P.ready=false;P.msg='Loading…';bar();
+  P.i=Math.max(0,i);P.t=L[P.i].t;P.f=f;P.ready=false;P.msg='Loading…';mark();bar();show(P.jump);P.jump=false;
   try{
     const b=await sound(P.t);if(my!==P.run)return;
     if(P.url)URL.revokeObjectURL(P.url);
-    A.src=P.url=URL.createObjectURL(b);A.playbackRate=+P.speed;P.ready=true;P.msg='';
+    A.src=P.url=URL.createObjectURL(b);A.playbackRate=+P.speed;
+    await new Promise((ok,no)=>{A.onloadedmetadata=ok;A.onerror=()=>no(new Error('audio'))});if(my!==P.run)return;
+    if(P.f)A.currentTime=P.f*A.duration;
+    P.chars+=P.t.length;P.secs+=A.duration;P.ready=true;P.msg='';bar();
     await A.play();
     const n=L[P.i+1]||parts(S.book.chapters[S.book.chapters.indexOf(c)+1]||{})[0];
     if(n&&my===P.run)sound(n.t).catch(()=>{});
@@ -376,26 +397,66 @@ async function say(i){
   }
   bar();
 }
-function next(){ // after a part: find it again, the text may have changed meanwhile
-  const c=chap();if(!c)return hush();
-  const L=parts(c);let k=-1;
-  L.forEach((x,j)=>{if(x.t===P.t&&(k<0||Math.abs(j-P.i)<Math.abs(k-P.i)))k=j});
-  say((k<0?P.i:k)+1);
+function next(){const c=chap();if(!c)return hush();const k=near(parts(c),P.t,P.i);say((k<0?P.i:k)+1)}
+function toggle(){if(!P.ready)return say(P.i,P.f);A.paused?A.play():A.pause()}
+function hush(){mark();P.on=false;P.run++;A.pause();P.id=null;bar()}
+function setVoice(v){const f=P.ready?A.currentTime/A.duration||0:P.f;P.voice=v;localStorage.setItem('bs_voice',v);say(P.i,f)}
+function setSpeed(v){P.speed=v;localStorage.setItem('bs_speed',v);A.playbackRate=+v;line()}
+// The play bar. Length and place are worked out from the number of characters and get more exact while listening.
+function spot(){
+  const L=parts(chap()),k=near(L,P.t,P.i),i=k<0?Math.min(P.i,L.length-1):k;let all=0,at=0;
+  L.forEach((x,j)=>{if(j===i)at=all+x.t.length*(P.ready&&A.duration?A.currentTime/A.duration:P.f||0);all+=x.t.length});
+  return {at,all};
 }
-function toggle(){if(!P.ready)return say(P.i);A.paused?A.play():A.pause()}
-function hush(){P.on=false;P.run++;A.pause();P.id=null;bar()}
-function setVoice(v){P.voice=v;localStorage.setItem('bs_voice',v);say(P.i)}
-function setSpeed(v){P.speed=v;localStorage.setItem('bs_speed',v);A.playbackRate=+v}
+const clock=ch=>{const s=Math.round(ch/(P.chars/P.secs)/P.speed),h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
+function line(){
+  if(!P.on||P.drag||!chap())return;
+  const x=spot(),e=$('#pr');if(!e)return;
+  e.value=x.all?1000*x.at/x.all:0;$('#p1').textContent=clock(x.at);$('#p2').textContent=clock(x.all);
+}
+function drag(v){P.drag=true;$('#p1').textContent=clock(v/1000*spot().all)}
+function seek(v){
+  P.drag=false;const c=chap();if(!c)return hush();
+  const L=parts(c);let left=v/1000*L.reduce((a,x)=>a+x.t.length,0),i=0;
+  while(i<L.length-1&&left>=L[i].t.length)left-=L[i++].t.length;
+  P.jump=true;say(i,Math.min(left/L[i].t.length,.98));
+}
 function bar(){
   const e=$('#pl'),c=P.on&&chap();e.hidden=!c;document.body.classList.toggle('pl',!!c);
-  if(!c)return;
+  if(!c){e.innerHTML='';return}
   const o=(l,v,f)=>l.map(x=>`<option value="${x}" ${String(x)===v?'selected':''}>${f(x)}</option>`).join('');
-  e.innerHTML=`<button class="btn" onclick="say(P.i-1)" title="Back">«</button><button class="btn red" onclick="toggle()" title="Play or pause">${A.paused?'▶':'❚❚'}</button><button class="btn" onclick="say(P.i+1)" title="Forward">»</button>
-  <span>${P.msg?esc(P.msg):`Ch. ${S.book.chapters.indexOf(c)+1} · ${P.i+1} / ${parts(c).length}`}</span>
-  <select onchange="setVoice(this.value)">${o(VOICES,P.voice,x=>x)}</select><select onchange="setSpeed(this.value)">${o(SPEEDS,P.speed,x=>x+'×')}</select><button class="btn" onclick="hush()" title="Stop">✕</button>`;
+  if(!e.innerHTML)e.innerHTML=`<div class="pr"><b id="pc"></b><span id="p1"></span><input id="pr" type="range" min="0" max="1000" step="1" aria-label="Place in this chapter" oninput="drag(this.value)" onchange="seek(this.value)"><span id="p2"></span></div>
+  <button class="btn" onclick="say(P.i-1)" title="Back">«</button><button class="btn red" id="pp" onclick="toggle()" title="Play or pause"></button><button class="btn" onclick="say(P.i+1)" title="Forward">»</button>
+  <i></i><select onchange="setVoice(this.value)" aria-label="Voice">${o(VOICES,P.voice,x=>x)}</select><select onchange="setSpeed(this.value)" aria-label="Speed">${o(SPEEDS,P.speed,x=>x+'×')}</select><button class="btn" onclick="hush()" title="Stop">✕</button><div id="pm"></div>`;
+  $('#pc').textContent='Ch. '+(S.book.chapters.indexOf(c)+1);$('#pp').textContent=A.paused?'▶':'❚❚';$('#pm').textContent=P.msg;line();
   if('mediaSession' in navigator&&window.MediaMetadata)navigator.mediaSession.metadata=new MediaMetadata({title:c.title,artist:S.book.title});
 }
-A.onended=next;A.onplay=A.onpause=()=>{if(!A.ended)bar()};
+// In the Read view: colour the part that is read, or the bookmark, and scroll along
+function lines(root){ // the text of every line, in the same order as paras()
+  const out=[];let b=[];
+  const done=()=>{if(/[\p{L}\p{N}]/u.test(b.map(x=>x.data).join('')))out.push(b);b=[]};
+  (function go(n){for(const x of n.childNodes){
+    if(x.nodeType===3)b.push(x);
+    else if(/^(DIV|P|H2|BR)$/.test(x.nodeName)){done();go(x);done()}
+    else go(x);
+  }})(root);done();return out;
+}
+function show(jump){
+  if(S.view!=='read')return;
+  const m=P.on&&chap()?{id:P.id,i:P.i}:marked(),box=m&&$(`[data-c="${m.id}"]`);if(!box)return;
+  const L=parts(S.book.chapters.find(c=>c.id===m.id)),x=L[m.i],y=L[m.i+1];if(!x)return;
+  const old=show.r&&show.r.getBoundingClientRect(),r=document.createRange();
+  if(x.p<0)r.selectNodeContents(box.previousElementSibling);
+  else{
+    const l=lines(box).slice(x.p,y?Math.max(x.p+1,y.p):undefined);if(!l.length)return;
+    const a=l[0][0],z=l.at(-1).at(-1);r.setStart(a,0);r.setEnd(z,z.length);
+  }
+  show.r=r;
+  if(window.Highlight&&CSS.highlights)CSS.highlights.set('now',new Highlight(r));
+  if(jump||old&&old.bottom>0&&old.top<innerHeight)scrollTo({top:scrollY+r.getBoundingClientRect().top-innerHeight*.25,behavior:jump?'auto':'smooth'});
+}
+A.onended=next;A.onplay=A.onpause=()=>{if(!A.ended){if(P.ready)mark();bar()}};A.ontimeupdate=()=>{if(!P.ready)return;line();if(Date.now()-P.saved>2000)mark()};
+window.addEventListener('pagehide',mark);
 if('mediaSession' in navigator)for(const [k,f] of [['play',()=>A.play()],['pause',()=>A.pause()],['previoustrack',()=>say(P.i-1)],['nexttrack',()=>say(P.i+1)]])try{navigator.mediaSession.setActionHandler(k,f)}catch(e){}
 
 window.addEventListener('beforeunload',e=>{if(S.dirty){e.preventDefault();e.returnValue=''}});

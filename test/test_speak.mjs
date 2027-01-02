@@ -73,3 +73,31 @@ test("parts: changing one paragraph keeps nearly all other parts the same", () =
   const fresh = parts(html(ps)).filter((x) => !before.has(x.t)).length;
   assert.ok(fresh >= 1 && fresh <= 6, `${fresh} of ${before.size} parts are new`);
 });
+
+// The bookmark: one per book, in the browser
+const store = new Map();
+ctx.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+const run = (c) => vm.runInContext(c, ctx);
+const para = (i) => `<div>Paragraph ${i} ${"goes on and on along the quay ".repeat(5)}</div>`;
+const book = (ps) => run(`S.book=${JSON.stringify({ id: "b", chapters: [
+  { id: "one", title: "One", content: "<div>Short.</div>" },
+  { id: "two", title: "Two", content: ps.map(para).join("") }] })}`);
+
+test("bookmark: same place after a reload, also when earlier text was added", () => {
+  const ps = Array.from({ length: 30 }, (_, i) => i);
+  book(ps);
+  run(`P.on=true;P.id='two';P.i=9;P.t=parts(S.book.chapters[1])[9].t;P.ready=true;A.duration=20;A.currentTime=5;mark()`);
+  const t = run("P.t");
+  run("P.on=false;P.id=null;P.t=''");
+  assert.deepEqual(JSON.parse(run("JSON.stringify(marked())")), { id: "two", i: 9, f: 0.25 });
+  book([100, 101, 102, 103, 104, 105, ...ps]);
+  const m = JSON.parse(run("JSON.stringify(marked())"));
+  assert.equal(run(`parts(S.book.chapters[1])[${m.i}].t`), t); assert.equal(m.f, 0.25); assert.notEqual(m.i, 9);
+});
+test("bookmark: text gone, chapter gone or damaged note never breaks listening", () => {
+  book([1, 2]);
+  const m = JSON.parse(run("JSON.stringify(marked())"));
+  assert.ok(m.i < run("parts(S.book.chapters[1]).length")); assert.equal(m.f, 0);
+  run("S.book.chapters.pop()"); assert.equal(run("marked()"), null);
+  store.set("m_b", "{broken"); assert.equal(run("marked()"), null);
+});
