@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book Studio voices</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:21px;background:#0d0f14;color:#e8ecf4;font:16px/1.5 system-ui,sans-serif}
+h1{margin:0 0 8px;font-size:1.4rem;color:#8EA2C5}
+textarea{width:100%;height:190px;padding:13px;background:#12151f;color:#e8ecf4;border:1px solid rgba(142,162,197,.5);font:16px/1.6 Georgia,serif}
+button{display:flex;justify-content:space-between;gap:13px;width:100%;min-height:48px;margin:8px 0 0;padding:13px;background:rgba(142,162,197,.08);color:#e8ecf4;border:1px solid rgba(142,162,197,.5);font:inherit;text-align:left}
+button.on{background:#8EA2C5;color:#10131c}
+small{opacity:.75}
+#m{min-height:3em;color:#BEC58E}
+audio{width:100%;margin-top:13px}
+</style></head><body>
+<h1>Which voice do you like?</h1>
+<p><small>Put in a paragraph of your own if you want, up to 1500 characters. Then tap a voice.</small></p>
+<textarea id="t" maxlength="1500">The harbor lights went out one by one, and nobody on the quay said a word about it. Mara counted them under her breath. Nine. Eight. Seven. "You hear that?" the old man asked. She heard nothing, only the water, and then, very slowly, she understood that the nothing was what he meant.</textarea>
+<div id="v"></div>
+<audio id="a" controls></audio>
+<p id="m"></p>
+<script>
+const VOICES=[
+  ['melo','MeloTTS','free for hours a day'],
+  ['aura1:asteria','Aura 1, Asteria (female)','free for minutes a day'],
+  ['aura1:orion','Aura 1, Orion (male)','free for minutes a day'],
+  ['aura2:luna','Aura 2, Luna (female)','free for minutes a day'],
+  ['aura2:thalia','Aura 2, Thalia (female)','free for minutes a day'],
+  ['aura2:apollo','Aura 2, Apollo (male)','free for minutes a day']];
+const $=s=>document.querySelector(s),key=localStorage.getItem('bs_key')||'',made=new Map();
+if(!key)$('#m').innerHTML='Open <a href="/" style="color:inherit">Book Studio</a> first and enter your owner key, then come back.';
+$('#v').innerHTML=VOICES.map(v=>`<button data-v="${v[0]}"><b>${v[1]}</b><small>${v[2]}</small></button>`).join('');
+let busy=false;
+$('#v').onclick=async e=>{
+  const b=e.target.closest('button');if(!b||busy)return;
+  const text=$('#t').value.trim(),voice=b.dataset.v,k=voice+'|'+text,a=$('#a');if(!text)return;
+  document.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  a.pause();busy=true;
+  try{
+    let x=made.get(k);
+    if(!x){
+      $('#m').textContent='Making the audio…';const t=performance.now();
+      const r=await fetch('/api/speak',{method:'POST',headers:{'X-Key':key,'Content-Type':'application/json'},body:JSON.stringify({text,voice})});
+      if(!r.ok)throw new Error(r.status===401?'The owner key is missing or wrong. Open Book Studio first.':r.status===502?'Cloudflare could not make this voice now. The free amount for today may be used up.':'Error '+r.status);
+      x={url:URL.createObjectURL(await r.blob()),wait:(performance.now()-t)/1000};made.set(k,x);
+    }
+    a.onloadedmetadata=()=>{$('#m').textContent=`Waited ${x.wait.toFixed(1)} s for ${isFinite(a.duration)?a.duration.toFixed(0)+' s':'the'} audio.`};
+    a.src=x.url;await a.play().catch(()=>{});
+  }catch(err){$('#m').textContent=err.message}
+  busy=false;
+};
+</script></body></html>

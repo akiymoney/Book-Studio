@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { Buffer } from "node:buffer";
 import { clean } from "./clean.js";
+import { speak, MAX_TEXT } from "./speak.js";
 import {
   LIST, CREATE, BOOK, BACKUP, ADD_CHAPTER, SAVE, ORDER,
   VERSIONS, VERSION, ADD_VERSION,
@@ -173,6 +174,18 @@ export async function handle(req, env, sql) {
         if (!d) return fail(400, "Bad request");
         const rows = await sql.query(ADD_VERSION, [id, str(d.title, "Untitled"), clean(d.content)]);
         return rows[0] ? json({ ok: true }) : fail(404, "Not found");
+      }
+    }
+
+    if (seg[1] === "speak" && seg.length === 2 && req.method === "POST") {
+      const d = await body(req);
+      const text = d ? str(d.text, "").trim() : "";
+      if (!text) return fail(400, "No text");
+      if (text.length > MAX_TEXT) return fail(413, "Text too long");
+      try {
+        return (await speak(env.AI, text, d.voice)) ?? fail(400, "Unknown voice");
+      } catch {
+        return fail(502, "Voice not available");
       }
     }
 
