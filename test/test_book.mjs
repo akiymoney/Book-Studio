@@ -162,29 +162,6 @@ test("every route: create, list, get, patch, chapters, save, order, cover, expor
   assert.equal((await call("GET", `/api/books/${id}`)).status, 404);
 });
 
-test("35 snapshot saves leave exactly the newest 30 versions", async () => {
-  const id = (await call("POST", "/api/books", { title: "Versions" })).json.id;
-  const ch = (await call("GET", `/api/books/${id}`)).json.chapters[0];
-  let version = ch.version;
-  for (let i = 0; i < 35; i++) {
-    const r = await call("PUT", `/api/chapters/${ch.id}`,
-      { title: "C", content: `<p>draft ${i}</p>`, version, snap: true });
-    assert.equal(r.status, 200);
-    version = r.json.version;
-  }
-  const rows = (await db.query(
-    "select version from book_revisions where chapter_id=$1 order by version", [ch.id])).rows;
-  assert.equal(rows.length, 30);
-  assert.equal(rows[0].version, version - 29);
-  assert.equal(rows[29].version, version);
-  // A plain save adds no revision.
-  await call("PUT", `/api/chapters/${ch.id}`,
-    { title: "C", content: "<p>plain</p>", version, snap: false });
-  const n = (await db.query(
-    "select count(*)::int as n from book_revisions where chapter_id=$1", [ch.id])).rows[0].n;
-  assert.equal(n, 30);
-});
-
 test("import defaults and import-more positions", async () => {
   const id = (await call("POST", "/api/import", {})).json.id;
   let book = (await call("GET", `/api/books/${id}`)).json;

@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { clean } from "./clean.js";
 import {
   LIST, CREATE, BOOK, BACKUP, ADD_CHAPTER, SAVE, ORDER,
+  VERSIONS, VERSION, ADD_VERSION,
   IMPORT, IMPORT_MORE, SET_COVER, GET_COVER,
 } from "./queries.js";
 
@@ -153,7 +154,7 @@ export async function handle(req, env, sql) {
         const d = await body(req);
         if (!d || !Number.isInteger(d.version)) return fail(400, "Bad request");
         const rows = await sql.query(SAVE, [
-          str(d.title, "Untitled"), clean(d.content), id, d.version, !!d.snap,
+          str(d.title, "Untitled"), clean(d.content), id, d.version, d.keep === true,
         ]);
         if (!rows[0]) return fail(409, "Chapter changed elsewhere");
         return json({ version: rows[0].version });
@@ -162,6 +163,23 @@ export async function handle(req, env, sql) {
         await sql.query(DELETE_CHAPTER, [id]);
         return json({ ok: true });
       }
+    }
+
+    if (seg[1] === "chapters" && seg.length === 4 && seg[3] === "versions") {
+      if (!idOk) return fail(404, "Not found");
+      if (req.method === "GET") return rawJson((await sql.query(VERSIONS, [id]))[0].j);
+      if (req.method === "POST") {
+        const d = await body(req);
+        if (!d) return fail(400, "Bad request");
+        const rows = await sql.query(ADD_VERSION, [id, str(d.title, "Untitled"), clean(d.content)]);
+        return rows[0] ? json({ ok: true }) : fail(404, "Not found");
+      }
+    }
+
+    if (seg[1] === "versions" && seg.length === 3 && req.method === "GET") {
+      if (!/^\d{1,18}$/.test(id)) return fail(404, "Not found");
+      const rows = await sql.query(VERSION, [id]);
+      return rows[0] ? rawJson(rows[0].j) : fail(404, "Not found");
     }
 
     return fail(404, "Not found");

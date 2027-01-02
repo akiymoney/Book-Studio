@@ -65,6 +65,7 @@ body{background:#0d0f14;background-image:linear-gradient(rgba(142,162,197,.06) 1
 .meta{color:#e8ecf4}.meta span{color:var(--color-3);opacity:.85}
 .paper{background:#12151f;color:#e8ecf4;border:1px solid rgba(197,149,142,.4)}
 #ct,.tb button{color:#e8ecf4}.tb button{border-color:rgba(142,162,197,.5)}
+.vb{display:flex;justify-content:space-between;gap:13px;width:100%;margin:0 0 8px;text-align:left}.vt{max-width:40rem;margin:13px auto;font:900 1.7rem/1.1 'Arial Black',Impact,sans-serif}.vc{max-width:40rem;margin:13px auto;font-size:1.15rem;line-height:1.7}.vc div,.vc p{margin:0 0 .8em}
 ::selection{background:var(--color-1);color:#10131c}
 </style>
 </head>
@@ -94,6 +95,7 @@ function render(){
   if(!KEY){a.innerHTML=`<div class="gate"><h1>BOOK<br>STUDIO</h1><input id="k" type="password" placeholder="Owner key"><button class="btn red" onclick="setKey()">Enter</button></div>`;return}
   if(S.view==='lib')return lib(a);
   if(S.view==='read')return read(a);
+  if(S.view==='ver')return versions(a);
   edit(a);
 }
 function setKey(){KEY=$('#k').value.trim();localStorage.setItem('bs_key',KEY);loadLib()}
@@ -132,18 +134,28 @@ async function imp(el){
   }
 }
 async function openBook(id){
-  S.book=await api('/books/'+id);S.ci=0;S.dirty=false;
-  for(const c of S.book.chapters){ // recover unsaved drafts kept locally
-    const d=localStorage.getItem('d_'+c.id);if(!d)continue;
-    const x=JSON.parse(d);Object.assign(c,{title:x.t,content:x.c});
-    try{const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version}});c.version=r.version;localStorage.removeItem('d_'+c.id)}catch(e){}
+  const book=await api('/books/'+id),moved=[];
+  try{for(const [i,c] of book.chapters.entries())if(await recover(c))moved.push(i+1)}
+  catch(e){alert('Unsaved text from this device could not be saved yet. It is still here. Please open the book again.');return}
+  S.book=book;S.ci=0;S.dirty=false;S.view='edit';stat('Saved');render();
+  if(moved.length)alert('This device had unsaved text in chapter '+moved.join(', ')+', but newer text was already saved. The newer text stays. The unsaved text is in the menu under Old versions.');
+}
+function keepDraft(c){try{localStorage.setItem('d_'+c.id,JSON.stringify({t:c.title,c:c.content,v:c.version}))}catch(e){}}
+async function recover(c){ // unsaved text kept on this device; true = it became an old version
+  const k='d_'+c.id,d=localStorage.getItem(k);if(!d)return false;
+  const x=JSON.parse(d);let moved=false;
+  if(x.t!==c.title||x.c!==c.content){
+    if(x.v===c.version){
+      const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:x.t,content:x.c,version:c.version}});
+      Object.assign(c,{title:x.t,content:x.c,version:r.version});
+    }else{await api('/chapters/'+c.id+'/versions',{method:'POST',json:{title:x.t,content:x.c}});moved=true}
   }
-  S.view='edit';stat('Saved');render();
+  localStorage.removeItem(k);return moved;
 }
 function edit(a){
   const b=S.book,c=cur();
   a.innerHTML=`<header class="top sm"><button class="btn" onclick="back()">←</button><b class="bt">${esc(b.title)}</b><span id="st">${S.status}</span>
-  <select onchange="act(this)"><option value="">⋯</option><option value="read">Read</option><option value="meta">Title / author</option><option value="cover">Upload cover</option><option value="md">Export Markdown</option><option value="txt">Export TXT</option><option value="json">Backup JSON</option><option value="del">Delete book</option></select>
+  <select onchange="act(this)"><option value="">⋯</option><option value="read">Read</option><option value="ver">Old versions</option><option value="meta">Title / author</option><option value="cover">Upload cover</option><option value="md">Export Markdown</option><option value="txt">Export TXT</option><option value="json">Backup JSON</option><option value="del">Delete book</option></select>
   <input id="cf" type="file" accept="image/*" hidden onchange="cover(this)"></header>
   <div class="chips">${b.chapters.map((x,i)=>`<button class="chip ${i===S.ci?'on':''}" onclick="go(${i})">${i+1}</button>`).join('')}<button class="chip" onclick="addCh()">+</button></div>
   <div class="paper"><div class="tb"><button onmousedown="fmt(event,'bold')"><b>B</b></button><button onmousedown="fmt(event,'italic')"><i>I</i></button><button onmousedown="fmt(event,'h')">H</button><span class="sp"></span><button onclick="mv(-1)">↑</button><button onclick="mv(1)">↓</button><button onclick="delCh()">🗑</button></div>
@@ -163,27 +175,49 @@ function fmt(e,k){
 }
 function dirty(){
   S.dirty=true;stat('Unsaved');const c=cur();
-  try{localStorage.setItem('d_'+c.id,JSON.stringify({t:c.title,c:c.content}))}catch(e){}
-  clearTimeout(S.timer);S.timer=setTimeout(()=>save(false),1500);
+  keepDraft(c);
+  clearTimeout(S.timer);S.timer=setTimeout(save,1500);
 }
-async function save(snap){
+async function save(){
   clearTimeout(S.timer);const c=cur();
-  if(!c||(!S.dirty&&!snap))return;
+  if(!c||!S.dirty)return;
   if(S.saving){S.again=true;return}
   S.saving=true;S.dirty=false;stat('Saving…');
   try{
-    const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version,snap:!!snap}});
-    c.version=r.version;if(!S.dirty)localStorage.removeItem('d_'+c.id);stat(S.dirty?'Unsaved':'Saved');
+    const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:c.title,content:c.content,version:c.version}});
+    c.version=r.version;S.dirty?keepDraft(c):localStorage.removeItem('d_'+c.id);stat(S.dirty?'Unsaved':'Saved');
   }catch(e){
     S.dirty=true;stat(e.status===409?'Conflict: reload page':'Save failed, retrying…');
-    if(e.status!==409)S.timer=setTimeout(()=>save(false),6000);
+    if(e.status!==409)S.timer=setTimeout(save,6000);
   }
   S.saving=false;
-  if(S.again){S.again=false;save(false)}
+  if(S.again){S.again=false;save()}
 }
-async function flush(snap){await save(snap);while(S.saving)await sleep(150)}
+async function flush(){await save();while(S.saving)await sleep(150)}
 async function go(i){await flush();S.ci=i;render()}
 async function back(){await flush();loadLib()}
+async function openVersions(){
+  try{S.vers=await api('/chapters/'+cur().id+'/versions');S.ver=null;S.view='ver';render()}catch(e){alert('Could not load the old versions.')}
+}
+async function openVersion(id){
+  try{S.ver=await api('/versions/'+id);render();scrollTo(0,0)}catch(e){alert('Could not load this version.')}
+}
+const when=t=>new Date(t).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+function versions(a){
+  const c=cur(),v=S.ver;
+  a.innerHTML=`<header class="top sm"><button class="btn" onclick="${v?'openVersions()':"S.view='edit';render()"}">←</button><b class="bt">${v?esc(when(v.at)):'Old versions: '+esc(c.title)}</b>${v?'<button class="btn red" onclick="restore()">Restore</button>':''}</header>
+  <div class="paper">${v?`<h2 class="vt">${esc(v.title)}</h2><div class="vc">${v.content}</div>`
+    :S.vers.length?S.vers.map(x=>`<button class="btn vb" onclick="openVersion(${x.id})"><b>${esc(when(x.at))}</b><span>${esc(x.title)} · ${x.words} words</span></button>`).join('')
+    :'<p>No old versions yet. They appear here when you change this chapter.</p>'}</div>`;
+}
+async function restore(){
+  const c=cur(),v=S.ver;
+  if(!confirm('Replace the current text with this version? The current text is kept under Old versions.'))return;
+  try{
+    const r=await api('/chapters/'+c.id,{method:'PUT',json:{title:v.title,content:v.content,version:c.version,keep:true}});
+    Object.assign(c,{title:v.title,content:v.content,version:r.version});S.view='edit';stat('Saved');render();
+  }catch(e){alert(e.status===409?'This chapter was changed on another device. Reload the page and try again.':'Restore failed. Your current text is unchanged.')}
+}
 async function addCh(){
   await flush();const r=await api('/books/'+S.book.id+'/chapters',{method:'POST'});
   S.book.chapters.push(r);S.ci=S.book.chapters.length-1;render();
@@ -203,6 +237,7 @@ async function mv(d){
 async function act(sel){
   const v=sel.value;sel.value='';const b=S.book;
   if(v==='read'){await flush();S.view='read';render()}
+  else if(v==='ver'){await flush();if(!S.dirty)openVersions()}
   else if(v==='meta'){
     const t=prompt('Title',b.title);if(t===null)return;
     const au=prompt('Author',b.author||'');if(au===null)return;
@@ -215,7 +250,7 @@ async function act(sel){
     await api('/books/'+b.id,{method:'DELETE'});loadLib();
   }
   else if(v){
-    await flush(true);
+    await flush();
     const blob=v==='json'?(await (await api(`/books/${b.id}/export?fmt=json`)).blob()):new Blob([bookExport(b,v==='md')],{type:'text/plain;charset=utf-8'});
     const a=document.createElement('a');a.href=URL.createObjectURL(blob);
     a.download=(b.title||'book')+'.'+v;a.click();

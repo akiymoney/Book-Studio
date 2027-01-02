@@ -49,24 +49,60 @@ select $1::uuid, 'New chapter', coalesce(max(position), 0) + 1
 from book_chapters where book_id = $1::uuid
 returning id::text, title, position, content, version`;
 
-// PUT /api/chapters/:id: title, cleaned content, chapter id, version, snap; no row = 409
-// 29 is right: the query does not see the revision it is adding, so 29 old + 1 new = 30
+// PUT /api/chapters/:id: title, cleaned content, chapter id, version, keep; no row = 409
+// Before the text is overwritten, the text that was there is kept as an old version (rules in the spec).
+// Kept per chapter: the newest 30, plus the last one of every day.
+// 29 is right: the query does not see the version it is adding, so 29 old + 1 new = 30
 export const SAVE = `
-with u as (
-  update book_chapters set title = $1, content = $2, version = version + 1, updated_at = now()
-  where id = $3::uuid and version = $4::int
-  returning id, book_id, version
-), r as (
+with old as (
+  select * from book_chapters where id = $3::uuid and version = $4::int for update
+), k as (
   insert into book_revisions(chapter_id, version, title, content)
-  select id, version, $1, $2 from u where $5::boolean
+  select o.id, o.version, o.title, o.content from old o
+  where o.content <> ''
+    and (o.title <> $1::text or o.content <> $2::text)
+    and ($5::boolean
+      or o.updated_at < now() - interval '10 minutes'
+      or length($2::text) < length(o.content) * 0.8
+      or not exists (select 1 from book_revisions
+        where chapter_id = o.id and created_at > now() - interval '10 minutes'))
+    and not exists (select 1 from (
+        select title, content from book_revisions where chapter_id = o.id order by id desc limit 1
+      ) last where last.title = o.title and last.content = o.content)
+  returning chapter_id
 ), d as (
-  delete from book_revisions
-  where $5::boolean and chapter_id in (select id from u)
+  delete from book_revisions where chapter_id in (select chapter_id from k)
     and id not in (select id from book_revisions where chapter_id = $3::uuid order by id desc limit 29)
+    and id not in (select max(id) from book_revisions where chapter_id = $3::uuid
+      group by (created_at at time zone 'America/Chicago')::date)
+), u as (
+  update book_chapters c set title = $1::text, content = $2::text, version = c.version + 1, updated_at = now()
+  from old where c.id = old.id
+  returning c.version, c.book_id
 ), b as (
   update book_books set updated_at = now() where id in (select book_id from u)
 )
 select version from u`;
+
+// GET /api/chapters/:id/versions -> send column j as it is
+export const VERSIONS = `
+select coalesce(json_agg(json_build_object(
+  'id', id, 'at', created_at, 'title', title,
+  'words', (select count(*) from regexp_matches(
+      replace(regexp_replace(content, '<[^>]+>', ' ', 'g'), '&nbsp;', ' '), '\\S+', 'g'))
+) order by id desc), '[]'::json)::text as j
+from book_revisions where chapter_id = $1::uuid`;
+
+// GET /api/versions/:id -> send column j as it is; no row = 404
+export const VERSION = `
+select json_build_object('id', id, 'at', created_at, 'title', title, 'content', content)::text as j
+from book_revisions where id = $1::bigint`;
+
+// POST /api/chapters/:id/versions: chapter id, title, cleaned content; no row = 404
+export const ADD_VERSION = `
+insert into book_revisions(chapter_id, version, title, content)
+select id, version, $2::text, $3::text from book_chapters where id = $1::uuid
+returning id::text`;
 
 // PUT /api/books/:id/order: array of chapter ids, book id
 export const ORDER = `
