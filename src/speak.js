@@ -1,27 +1,21 @@
-import { Buffer } from "node:buffer";
-
+// Read aloud: Microsoft Azure Speech, free tier F0.
 export const MAX_TEXT = 1500;
-const AURA1 = ["asteria", "orion"];
-const AURA2 = ["luna", "thalia", "apollo"];
+export const VOICES = ["Ava", "Andrew", "Emma", "Brian"];
 
-// voice is "melo", "aura1:<speaker>" or "aura2:<speaker>"; an unknown voice gives null
-export async function speak(ai, text, voice) {
-  const [model, speaker] = String(voice).split(":");
-  let r;
-  if (voice === "melo") r = await ai.run("@cf/myshell-ai/melotts", { prompt: text, lang: "en" });
-  else if (model === "aura1" && AURA1.includes(speaker))
-    r = await ai.run("@cf/deepgram/aura-1", { text, speaker, encoding: "mp3" }, { returnRawResponse: true });
-  else if (model === "aura2" && AURA2.includes(speaker))
-    r = await ai.run("@cf/deepgram/aura-2-en", { text, speaker, encoding: "mp3" }, { returnRawResponse: true });
-  else return null;
+const XML = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+const escapeXml = (s) =>
+  s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "").replace(/[&<>"']/g, (c) => XML[c]);
 
-  if (r instanceof Response) {
-    if (!r.ok) throw new Error("voice " + r.status);
-    return audio(r.body);
-  }
-  if (r instanceof ReadableStream) return audio(r);
-  const bytes = Buffer.from(r.audio, "base64");
-  return audio(bytes, bytes.subarray(0, 4).toString("latin1") === "RIFF" ? "audio/wav" : "audio/mpeg");
+// Only <speak> and <voice>: Microsoft counts every other tag as characters.
+export function speak(env, text, voice) {
+  return fetch(`https://${env.AZURE_SPEECH_REGION}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: {
+      "Ocp-Apim-Subscription-Key": env.AZURE_SPEECH_KEY,
+      "Content-Type": "application/ssml+xml",
+      "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3",
+      "User-Agent": "book-studio",
+    },
+    body: `<speak version='1.0' xml:lang='en-US'><voice name='en-US-${voice}MultilingualNeural'>${escapeXml(text)}</voice></speak>`,
+  });
 }
-
-const audio = (body, type = "audio/mpeg") => new Response(body, { headers: { "Content-Type": type } });

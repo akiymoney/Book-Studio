@@ -1,43 +1,75 @@
-// The voice route, with a made-up AI binding. Calls no real voice.
-import { test } from "node:test";
+// Read aloud, with a stand-in for Microsoft. Calls no real voice.
+import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import { handle } from "../src/index.js";
 
-const MP3 = new Uint8Array([255, 251, 1, 2]), WAV = Buffer.from("RIFFxxxx");
-function env(reply) {
-  const calls = [];
-  return { calls, BOOKSTUDIO_KEY: "k", AI: { run: async (...a) => { calls.push(a); return reply(); } } };
-}
-const post = (e, b, key = "k") => handle(new Request("http://x/api/speak", {
+const MP3 = new Uint8Array([255, 251, 1, 2]), real = globalThis.fetch;
+const env = { BOOKSTUDIO_KEY: "k", AZURE_SPEECH_KEY: "azure-secret", AZURE_SPEECH_REGION: "eastus" };
+let calls = [];
+const azure = (reply) => { calls = []; globalThis.fetch = async (u, o) => { calls.push([u, o]); return reply(); }; };
+afterEach(() => { globalThis.fetch = real; });
+const post = (b, key = "k", e = env) => handle(new Request("http://x/api/speak", {
   method: "POST", headers: { "X-Key": key }, body: JSON.stringify(b) }), e, null);
 
-test("needs the key", async () => {
-  const e = env(() => new Response(MP3));
-  assert.equal((await post(e, { text: "Hi", voice: "melo" }, "no")).status, 401);
-  assert.equal(e.calls.length, 0);
+test("audio is passed on; text is escaped; only speak and voice tags", async () => {
+  azure(() => new Response(MP3));
+  const r = await post({ text: `Tom & "Ann" <b>'s\u0001`, voice: "Ava" });
+  assert.equal(r.status, 200); assert.equal(r.headers.get("Content-Type"), "audio/mpeg");
+  assert.deepEqual(new Uint8Array(await r.arrayBuffer()), MP3);
+  assert.equal(calls[0][0], "https://eastus.tts.speech.microsoft.com/cognitiveservices/v1");
+  assert.ok(calls[0][1].body.includes("en-US-AvaMultilingualNeural'>Tom &amp; &quot;Ann&quot; &lt;b&gt;&apos;s</voice>"));
+  assert.equal(calls[0][1].body.match(/<\w+/g).length, 2);
 });
-test("MeloTTS: base64 becomes audio, mp3 or wav", async () => {
-  for (const [b, type] of [[MP3, "audio/mpeg"], [WAV, "audio/wav"]]) {
-    const r = await post(env(() => ({ audio: Buffer.from(b).toString("base64") })), { text: " Hi ", voice: "melo" });
-    assert.equal(r.status, 200); assert.equal(r.headers.get("Content-Type"), type);
-    assert.deepEqual(new Uint8Array(await r.arrayBuffer()), new Uint8Array(b));
+test("bad requests never reach Microsoft", async () => {
+  azure(() => new Response(MP3));
+  assert.equal((await post({ text: "Hi", voice: "Ava" }, "no")).status, 401);
+  assert.equal((await post({ text: " ", voice: "Ava" })).status, 400);
+  assert.equal((await post({ text: "x".repeat(1501), voice: "Ava" })).status, 413);
+  for (const voice of ["x'/>", "", undefined]) assert.equal((await post({ text: "Hi", voice })).status, 400);
+  assert.equal((await post({ text: "Hi", voice: "Ava" }, "k", { BOOKSTUDIO_KEY: "k" })).status, 503);
+  assert.equal(calls.length, 0);
+});
+test("limit is 429, a wrong Azure key is 502 and never logs Arnaud out, no secret leaks", async () => {
+  for (const [from, to] of [[429, 429], [401, 502], [403, 502], [500, 502]]) {
+    azure(() => new Response("azure-secret", { status: from }));
+    const r = await post({ text: "Hi", voice: "Brian" });
+    assert.equal(r.status, to); assert.ok(!(await r.text()).includes("secret"));
+  }
+  azure(() => { throw new Error("azure-secret"); });
+  const r = await post({ text: "Hi", voice: "Brian" });
+  assert.equal(r.status, 500); assert.ok(!(await r.text()).includes("secret"));
+});
+
+// The page's own way of cutting a chapter into parts
+const js = fs.readFileSync("public/index.html", "utf8").match(/<script>([\s\S]*)<\/script>/)[1];
+const app = {};
+const ctx = { console, setTimeout, clearTimeout, localStorage: { getItem: () => null }, navigator: {},
+  document: { querySelector: () => app, body: { classList: { toggle() {} } } }, window: { addEventListener() {} },
+  Audio: class { pause() {} } };
+vm.createContext(ctx); vm.runInContext(js, ctx);
+const parts = (content, title = "") => JSON.parse(vm.runInContext(`JSON.stringify(parts(${JSON.stringify({ content, title })}))`, ctx));
+const words = (s) => s.replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+test("parts: every word once and in order, title first, no rulers, entities read as text", () => {
+  const html = "First line<div>Tom &amp; Ann&nbsp;said <b>no</b>.</div><div><br></div><div>=====</div><h2>Two</h2><div>a<br>b</div>";
+  const p = parts(html, "The Start");
+  assert.equal(p[0].t, "The Start.");
+  assert.equal(words(p.slice(1).map((x) => x.t).join(" ")), "First line Tom Ann said no Two a b");
+  assert.deepEqual(parts("<div><br></div>"), []);
+});
+test("parts: never longer than the server takes, also for endless text", () => {
+  for (const html of ["word ".repeat(3000), "x".repeat(5000), "Yes. ".repeat(2000), "<div>I</div>".repeat(900), "A sentence here! ".repeat(400)]) {
+    const p = parts(html);
+    assert.ok(p.every((x) => x.t.length <= 1500 && x.t.trim()), String(Math.max(...p.map((x) => x.t.length))));
+    assert.equal(words(p.map((x) => x.t).join(" ")).replace(/ /g, ""), words(html.replace(/<[^>]+>/g, " ")).replace(/ /g, ""));
   }
 });
-test("Aura: response and stream are passed on, right model and speaker", async () => {
-  for (const reply of [() => new Response(MP3), () => new Response(MP3).body]) {
-    const e = env(reply), r = await post(e, { text: "Hi", voice: "aura2:luna" });
-    assert.equal(r.status, 200); assert.deepEqual(new Uint8Array(await r.arrayBuffer()), MP3);
-    assert.equal(e.calls[0][0], "@cf/deepgram/aura-2-en"); assert.equal(e.calls[0][1].speaker, "luna");
-  }
-});
-test("bad input never reaches the voice", async () => {
-  const e = env(() => new Response(MP3));
-  assert.equal((await post(e, { text: "  ", voice: "melo" })).status, 400);
-  assert.equal((await post(e, { text: "x".repeat(1501), voice: "melo" })).status, 413);
-  for (const voice of ["nope", "aura2:nobody", "aura1", undefined]) assert.equal((await post(e, { text: "Hi", voice })).status, 400);
-  assert.equal(e.calls.length, 0);
-});
-test("a failing voice gives 502", async () => {
-  assert.equal((await post(env(() => { throw new Error("limit"); }), { text: "Hi", voice: "melo" })).status, 502);
-  assert.equal((await post(env(() => new Response("x", { status: 429 })), { text: "Hi", voice: "aura1:orion" })).status, 502);
+test("parts: changing one paragraph keeps nearly all other parts the same", () => {
+  const ps = Array.from({ length: 200 }, (_, i) => `Paragraph ${i} ${"tells a little more of it ".repeat(1 + (i * 7) % 9)}`);
+  const html = (a) => a.map((x) => `<div>${x}</div>`).join("");
+  const before = new Set(parts(html(ps)).map((x) => x.t)); ps[60] += "with a new ending";
+  const fresh = parts(html(ps)).filter((x) => !before.has(x.t)).length;
+  assert.ok(fresh >= 1 && fresh <= 6, `${fresh} of ${before.size} parts are new`);
 });
