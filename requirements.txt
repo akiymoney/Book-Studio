@@ -1,7 +1,0 @@
-fastapi
-uvicorn
-psycopg[binary]
-nh3
-kokoro-onnx
-lameenc
-numpy
