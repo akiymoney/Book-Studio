@@ -66,7 +66,7 @@ body{background:#0d0f14;background-image:linear-gradient(rgba(142,162,197,.06) 1
 .paper{background:#12151f;color:#e8ecf4;border:1px solid rgba(197,149,142,.4)}
 #ct,.tb button{color:#e8ecf4}.tb button{border-color:rgba(142,162,197,.5)}
 .vb{display:flex;justify-content:space-between;gap:13px;width:100%;margin:0 0 8px;text-align:left}.vt{max-width:40rem;margin:13px auto;font:900 1.7rem/1.1 'Arial Black',Impact,sans-serif}.vc{max-width:40rem;margin:13px auto;font-size:1.15rem;line-height:1.7}.vc div,.vc p{margin:0 0 .8em}
-.btn.x{background:#0d0f14}.x.li{right:116px}#pl{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 13px calc(8px + env(safe-area-inset-bottom));background:#0d0f14;color:#e8ecf4;border-top:1px solid rgba(142,162,197,.5);font-size:.9rem}#pl[hidden]{display:none}#pl .pr{display:flex;gap:10px;align-items:center;width:100%;font-variant-numeric:tabular-nums}#pr{flex:1;min-width:0;height:32px;margin:0;accent-color:#8EA2C5}#pl i{flex:1}#pl select{width:78px;min-width:0;padding:8px 6px}#pl .btn{padding:8px 11px}#pm{width:100%}#pm:empty{display:none}body.pl{padding-bottom:140px}.cl{border:1px solid currentColor;background:none;color:inherit;border-radius:50%;width:32px;height:32px;margin-left:8px;padding:0;vertical-align:middle}::highlight(now){background-color:rgba(240,185,43,.5)}
+.btn.x{background:#0d0f14}.x.li{right:116px}#pl{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 13px calc(8px + env(safe-area-inset-bottom));background:#0d0f14;color:#e8ecf4;border-top:1px solid rgba(142,162,197,.5);font-size:.9rem}#pl[hidden]{display:none}#pl .pr{display:flex;gap:10px;align-items:center;width:100%;font-variant-numeric:tabular-nums}#pr{flex:1;min-width:0;height:32px;margin:0;accent-color:#8EA2C5}#pl i{flex:1}#pl select{width:92px;min-width:0;padding:8px 6px}#pl select+select{width:72px}#pl .btn{padding:8px 11px}#pm{width:100%}#pm:empty{display:none}body.pl{padding-bottom:140px}.cl{border:1px solid currentColor;background:none;color:inherit;border-radius:50%;width:32px;height:32px;margin-left:8px;padding:0;vertical-align:middle}::highlight(now){background-color:rgba(240,185,43,.5)}
 ::selection{background:var(--color-1);color:#10131c}
 </style>
 </head>
@@ -291,11 +291,13 @@ async function cover(el){
   try{await api(`/books/${S.book.id}/cover`,{method:'PUT',body:await shrink(f),headers:{'Content-Type':'image/jpeg'}});S.book.has_cover=true;S.book.cv=Date.now();stat('Cover saved')}
   catch(e){stat('Cover failed')}
 }
+// Typed *italics* and **bold**: shown as such in the Read view, left out for the voice. The saved text keeps its stars.
+const stars=(t,b,i)=>t.replace(/\*\*([^\s*<>](?:[^*<>\n]*[^\s*<>])?)\*\*/g,b).replace(/\*([^\s*<>](?:[^*<>\n]*[^\s*<>])?)\*/g,i);
 function read(a){
   const b=S.book;
   a.innerHTML=`<div class="read"><button class="btn x" onclick="S.view='edit';render()">✕ Close</button><button class="btn x li" onclick="listen()">🔊 ${marked()?'Continue':'Listen'}</button>
   <section class="tp">${b.has_cover?`<img src="/cover/${b.id}?t=${b.cv||0}">`:''}<h1>${esc(b.title)}</h1><p>${esc(b.subtitle)}</p><p>${esc(b.author)}</p></section>
-  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1} <button class="cl" onclick="start('${c.id}')" title="Listen to this chapter">▶</button></div><div class="ctt">${esc(c.title)}</div><div data-c="${c.id}">${c.content}</div></section>`).join('')}</div>`;
+  ${b.chapters.map((c,i)=>`<section><div class="cn">Chapter ${i+1} <button class="cl" onclick="start('${c.id}')" title="Listen to this chapter">▶</button></div><div class="ctt">${esc(c.title)}</div><div data-c="${c.id}">${stars(c.content,'<b>$1</b>','<i>$1</i>')}</div></section>`).join('')}</div>`;
   scrollTo(0,0);show(true);
 }
 
@@ -304,7 +306,7 @@ const VOICES=['Ava','Andrew','Emma','Brian'],SPEEDS=[.8,.9,1,1.1,1.25,1.5,1.75,2
 const A=new Audio(),pick=(k,l,d)=>{const v=localStorage.getItem(k);return l.map(String).includes(v)?v:d};
 let P={on:false,run:0,id:null,i:0,t:'',ready:false,drag:false,saved:0,chars:1500,secs:100,msg:'',wait:new Map(),url:'',voice:pick('bs_voice',VOICES,'Ava'),speed:pick('bs_speed',SPEEDS,'1')};
 function paras(html){ // what is worth reading, one entry per line of text
-  return unesc(String(html??'').replace(/<\/?(?:div|p|h2)>|<br>/g,'\n').replace(/<[^>]+>/g,'')).split('\n').map(x=>x.replace(/\s+/g,' ').trim()).filter(x=>/[\p{L}\p{N}]/u.test(x));
+  return unesc(String(html??'').replace(/<\/?(?:div|p|h2)>|<br>/g,'\n').replace(/<[^>]+>/g,'')).split('\n').map(x=>stars(x,'$1','$1').replace(/\s+/g,' ').trim()).filter(x=>/[\p{L}\p{N}]/u.test(x));
 }
 function cut(p){ // a very long paragraph, cut at the ends of sentences
   if(p.length<=1000)return [p];

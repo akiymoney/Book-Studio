@@ -101,3 +101,13 @@ test("bookmark: text gone, chapter gone or damaged note never breaks listening",
   run("S.book.chapters.pop()"); assert.equal(run("marked()"), null);
   store.set("m_b", "{broken"); assert.equal(run("marked()"), null);
 });
+
+test("stars: italics and bold in the Read view, silent for the voice, scene breaks and sums stay", () => {
+  const html = (t) => run(`stars(${JSON.stringify(t)},'<b>$1</b>','<i>$1</i>')`);
+  assert.equal(html("She saw *In progress* and **No**, *a*."), "She saw <i>In progress</i> and <b>No</b>, <i>a</i>.");
+  for (const t of ["* * *", "***", "2 * 3 * 4", "a lone * star", "<div>*one</div><div>two*</div>"]) assert.equal(html(t), t);
+  assert.equal(parts("<div>She saw *In progress* there.</div><div>* * *</div><div>**No**</div>")[0].t, "She saw In progress there.\nNo.");
+  const c = "<div>*a* b</div>"; book([1]);
+  run(`S.book.chapters[0].content=${JSON.stringify(c)};S.book.chapters[0].title='T';parts(S.book.chapters[0])`);
+  assert.equal(run("S.book.chapters[0].content"), c);
+});
